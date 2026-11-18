@@ -1,0 +1,4 @@
+Model,Device,Input size,Params (M),Size (MB),Inference (ms/frame),FPS,Objects detected,Avg confidence,Small objects (<32x32)
+YOLOv3,CPU,640,103.7,395.7,2472.6,0.4,49,0.727,22
+SSD300,CPU,300 x 300,35.6,136.0,865.3,1.16,22,0.756,6
+RetinaNet,CPU,800 (short side),34.0,129.8,5211.2,0.19,75,0.624,45

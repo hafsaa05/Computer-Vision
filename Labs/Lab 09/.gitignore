@@ -1,0 +1,2 @@
+# model weights download automatically, no need to upload them
+*.pt
