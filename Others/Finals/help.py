@@ -2839,3 +2839,2257 @@ subprocess.run([
 # =====================================================================
 #                         END OF LAB 7
 # =====================================================================
+# ----------------------------------------------- LAB 8 -------------------------------------------------------------------------
+# ============================================================
+#             COMPUTER VISION LAB 08 - CHEAT SHEET
+#       R-CNN | FAST R-CNN | FASTER R-CNN | OBJECT DETECTION
+# ============================================================
+
+# ACTUAL LAB TASK:
+# Implement R-CNN using a dataset OTHER THAN BCCD.
+# Dataset used: Fruit Images for Object Detection (Kaggle).
+# Fast R-CNN and Faster R-CNN are additional exam preparation.
+
+# R-CNN:
+# Selective Search -> Crop -> Resize -> CNN per region
+# -> SVM -> Bounding Box Regression -> NMS
+
+# Fast R-CNN:
+# Selective Search + CNN once per image -> Shared Feature Map
+# -> RoI Pooling -> FC -> Classification + Regression -> NMS
+
+# Faster R-CNN:
+# CNN -> Shared Feature Map -> RPN -> RoI Pooling/Align
+# -> Classification + Regression -> NMS
+
+# INSTALL LIBRARIES (run in terminal only once):
+# pip install opencv-contrib-python torch torchvision
+# pip install scikit-learn matplotlib pandas kagglehub
+
+# Selective Search requires opencv-contrib-python.
+# Plain opencv-python does not provide this functionality.
+
+
+# ============================================================
+# 01. IMPORTS AND SETTINGS
+# ============================================================
+
+import os
+import glob
+import time
+import random
+import xml.etree.ElementTree as ET
+
+import cv2
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torchvision
+
+from torchvision.ops import roi_pool, batched_nms
+
+from sklearn.svm import LinearSVC
+from sklearn.linear_model import Ridge
+from sklearn.preprocessing import StandardScaler
+
+# Dataset and training settings
+NUM_TRAIN_IMAGES = 60      # None means use all training images
+NUM_TEST_IMAGES = 20       # None means use all testing images
+IMG_SIZE = 400             # Resize images to 400 x 400
+NUM_PROPOSALS = 300        # Maximum proposals per image
+
+FAST_EPOCHS = 8
+FASTER_EPOCHS = 5
+BATCH_SIZE = 4
+
+SCORE_THRESHOLD = 0.5      # Minimum detection probability
+NMS_THRESHOLD = 0.3        # Overlap threshold for duplicate removal
+
+# Background MUST be class 0
+CLASSES = ['background', 'apple', 'banana', 'orange']
+NUM_CLASSES = len(CLASSES)  # 4 classes including background
+
+# Use GPU if available, otherwise CPU
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+# Reproducible random sampling
+random.seed(0)
+np.random.seed(0)
+torch.manual_seed(0)
+
+print("Device:", DEVICE)
+
+
+# ============================================================
+# 02. DATASET DOWNLOAD AND PREPROCESSING
+# ============================================================
+
+# Dataset: Fruit Images for Object Detection
+# Original dataset: 240 training images, 60 testing images.
+# Each JPG image has a corresponding Pascal VOC XML file.
+# XML contains object class and bounding box coordinates.
+
+# ---------------- A. DOWNLOAD DATASET ----------------
+
+# OPTIONAL: Skip downloading if dataset is already available.
+# Enter local dataset path below if downloaded.
+
+DATA_DIR = ''
+
+if DATA_DIR == '':
+    import kagglehub
+
+    DATA_DIR = kagglehub.dataset_download(
+        'mbkinaci/fruit-images-for-object-detection'
+    )
+
+TRAIN_DIR = os.path.join(DATA_DIR, 'train_zip', 'train')
+TEST_DIR = os.path.join(DATA_DIR, 'test_zip', 'test')
+
+
+# ---------------- B. READ XML ANNOTATIONS ----------------
+
+# Example XML:
+# <object>
+#     <name>apple</name>
+#     <bndbox>
+#         <xmin>58</xmin>
+#         <ymin>168</ymin>
+#         <xmax>186</xmax>
+#         <ymax>296</ymax>
+#     </bndbox>
+# </object>
+
+def read_xml(xml_path):
+
+    # Read the XML document
+    root = ET.parse(xml_path).getroot()
+
+    boxes = []
+    labels = []
+
+    # Each object represents one fruit
+    for obj in root.findall('object'):
+
+        # Get fruit name and bounding box
+        name = obj.find('name').text
+        b = obj.find('bndbox')
+
+        # Bounding box format: [xmin, ymin, xmax, ymax]
+        boxes.append([
+            float(b.find('xmin').text),
+            float(b.find('ymin').text),
+            float(b.find('xmax').text),
+            float(b.find('ymax').text)
+        ])
+
+        # Convert class name into class number
+        # apple = 1, banana = 2, orange = 3
+        labels.append(CLASSES.index(name))
+
+    return boxes, labels
+
+
+# ---------------- C. LOAD AND RESIZE IMAGES ----------------
+
+def load_folder(folder, max_images):
+
+    # Find all XML annotation files
+    xml_files = sorted(
+        glob.glob(os.path.join(folder, '*.xml'))
+    )
+
+    # Mix images from different classes
+    random.shuffle(xml_files)
+
+    # Limit number of images for faster training
+    if max_images is not None:
+        xml_files = xml_files[:max_images]
+
+    data = []
+
+    for xml_path in xml_files:
+
+        # JPG and XML have the same filename
+        img = cv2.imread(xml_path.replace('.xml', '.jpg'))
+
+        boxes, labels = read_xml(xml_path)
+
+        # Skip missing images or images without objects
+        if img is None or len(boxes) == 0:
+            continue
+
+        # OpenCV loads BGR; convert to RGB
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+        # Original image dimensions
+        h, w = img.shape[:2]
+
+        # Resize image
+        img = cv2.resize(img, (IMG_SIZE, IMG_SIZE))
+
+        # IMPORTANT:
+        # If image size changes, box coordinates must also change.
+        # x coordinates scale according to width.
+        # y coordinates scale according to height.
+
+        scale = np.array([
+            IMG_SIZE / w,
+            IMG_SIZE / h,
+            IMG_SIZE / w,
+            IMG_SIZE / h
+        ])
+
+        boxes = np.array(boxes) * scale
+
+        # Keep coordinates inside image boundaries
+        boxes = boxes.clip(0, IMG_SIZE - 1)
+
+        # Remove invalid boxes (extra safety check)
+        valid = (
+            (boxes[:, 2] > boxes[:, 0]) &
+            (boxes[:, 3] > boxes[:, 1])
+        )
+
+        boxes = boxes[valid]
+        labels = np.array(labels)[valid]
+
+        if len(boxes) == 0:
+            continue
+
+        # Store image and its ground-truth annotations
+        data.append({
+            'image': img,
+            'boxes': boxes.astype(np.float32),
+            'labels': labels.astype(np.int64)
+        })
+
+    return data
+
+
+# Load training and testing data separately
+train_data = load_folder(TRAIN_DIR, NUM_TRAIN_IMAGES)
+test_data = load_folder(TEST_DIR, NUM_TEST_IMAGES)
+
+assert len(train_data) > 0, "No training images found"
+assert len(test_data) > 0, "No testing images found"
+
+print("Training images:", len(train_data))
+print("Testing images:", len(test_data))
+
+# Each sample contains:
+# image  : (400, 400, 3)
+# boxes  : (N, 4)
+# labels : (N,)
+# N = number of objects in that image
+
+
+# ---------------- D. DATASET STATISTICS (OPTIONAL) ----------------
+
+counts = [0, 0, 0, 0]
+
+for sample in train_data:
+    for label in sample['labels']:
+        counts[label] += 1
+
+print("Objects per class:", dict(zip(CLASSES, counts)))
+
+
+# ============================================================
+# 03. DRAW BOUNDING BOXES / VISUALIZE DETECTIONS
+# ============================================================
+
+# Used for ground-truth boxes and predicted boxes of ALL models.
+
+def draw_boxes(ax, image, boxes, labels,
+               scores=None, title=''):
+
+    ax.imshow(image)
+
+    for i in range(len(boxes)):
+
+        x1, y1, x2, y2 = boxes[i]
+
+        # Rectangle requires:
+        # top-left coordinate, width, height
+        rectangle = patches.Rectangle(
+            (x1, y1),
+            x2 - x1,             # width
+            y2 - y1,             # height
+            fill=False,
+            color='lime',
+            linewidth=2
+        )
+
+        ax.add_patch(rectangle)
+
+        # Convert class number into class name
+        text = CLASSES[int(labels[i])]
+
+        # Add detection score if provided
+        if scores is not None:
+            text += ' %.2f' % scores[i]
+
+        # Display class name above bounding box
+        ax.text(
+            x1, y1 - 3, text,
+            color='black',
+            backgroundcolor='lime',
+            fontsize=8
+        )
+
+    ax.set_title(title)
+    ax.axis('off')
+
+
+# Display a training image with ground-truth boxes
+sample = train_data[0]
+
+fig, ax = plt.subplots(figsize=(6, 6))
+
+draw_boxes(
+    ax,
+    sample['image'],
+    sample['boxes'],
+    sample['labels'],
+    title='Ground Truth'
+)
+
+plt.show()
+
+
+# Helper to display predictions from any model
+def show_predictions(predictions, data, title):
+
+    n = min(4, len(data), len(predictions))
+
+    if n == 0:
+        return
+
+    fig, axes = plt.subplots(1, n, figsize=(4*n, 4))
+    axes = np.atleast_1d(axes)
+
+    for i in range(n):
+
+        p = predictions[i]
+
+        draw_boxes(
+            axes[i],
+            data[i]['image'],
+            p['boxes'],
+            p['labels'],
+            p['scores'],
+            title=title
+        )
+
+    plt.tight_layout()
+    plt.show()
+
+
+# ============================================================
+# 04. INTERSECTION OVER UNION (IoU)
+# ============================================================
+
+# IoU measures overlap between two bounding boxes.
+#
+# IoU = Intersection Area / Union Area
+# Union = Area A + Area B - Intersection
+#
+# IoU = 0: No overlap
+# IoU = 1: Identical boxes
+#
+# Used for:
+# 1. Positive/negative proposal labelling
+# 2. Non-Maximum Suppression
+# 3. Evaluating object detections
+
+# Compare ONE box against MANY boxes.
+# Input: box (4,), boxes (N, 4)
+# Output: N IoU values
+
+def compute_iou(box, boxes):
+
+    # Intersection rectangle coordinates
+    x1 = np.maximum(box[0], boxes[:, 0])
+    y1 = np.maximum(box[1], boxes[:, 1])
+
+    x2 = np.minimum(box[2], boxes[:, 2])
+    y2 = np.minimum(box[3], boxes[:, 3])
+
+    # Intersection area
+    # maximum(0, ...) prevents negative dimensions
+    overlap = (
+        np.maximum(0, x2 - x1) *
+        np.maximum(0, y2 - y1)
+    )
+
+    # Area of first box
+    area_box = (
+        (box[2] - box[0]) *
+        (box[3] - box[1])
+    )
+
+    # Areas of remaining boxes
+    area_boxes = (
+        (boxes[:, 2] - boxes[:, 0]) *
+        (boxes[:, 3] - boxes[:, 1])
+    )
+
+    union = area_box + area_boxes - overlap
+
+    # Small value prevents division by zero
+    return overlap / (union + 1e-6)
+
+
+# Example
+box = np.array([0, 0, 10, 10])
+
+boxes = np.array([
+    [0, 0, 10, 10],
+    [5, 5, 15, 15],
+    [20, 20, 30, 30]
+])
+
+print("IoU:", compute_iou(box, boxes))
+
+# Expected approximately: [1.0, 0.1429, 0.0]
+
+
+# ============================================================
+# 05. SELECTIVE SEARCH - REGION PROPOSAL GENERATION
+# ============================================================
+
+# Selective Search generates possible object locations.
+# It groups similar regions based on color, texture, size, etc.
+#
+# It does NOT classify objects.
+# It is NOT a trainable neural network.
+#
+# Used in R-CNN and Fast R-CNN.
+# Faster R-CNN replaces it with RPN.
+#
+# Original R-CNN: approximately 2000 proposals per image.
+# This implementation: maximum 300 proposals for faster execution.
+
+cv2.setNumThreads(4)
+
+
+def selective_search(image, max_boxes=NUM_PROPOSALS):
+
+    # Create Selective Search object
+    ss = cv2.ximgproc.segmentation.createSelectiveSearchSegmentation()
+
+    # Provide input image in BGR format
+    ss.setBaseImage(
+        cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    )
+
+    # Fast mode generates proposals more quickly
+    ss.switchToSelectiveSearchFast()
+
+    # Alternative: ss.switchToSelectiveSearchQuality()
+    # Quality mode is slower.
+
+    # Generate region proposals
+    rects = ss.process()
+
+    # Output format of process(): (x, y, width, height)
+    boxes = []
+
+    for x, y, w, h in rects:
+
+        # Ignore very small regions
+        if w >= 20 and h >= 20:
+
+            # Convert xywh to xyxy format
+            boxes.append([x, y, x + w, y + h])
+
+        # Stop after required number of proposals
+        if len(boxes) == max_boxes:
+            break
+
+    # reshape ensures empty output still has shape (0, 4)
+    return np.array(boxes, dtype=np.float32).reshape(-1, 4)
+
+
+# ---------------- DISPLAY REGION PROPOSALS ----------------
+
+image = train_data[0]['image']
+proposals = selective_search(image)
+
+print("Number of proposals:", len(proposals))
+
+# Display first 50 proposals (optional)
+example_props = proposals[:50]
+
+fig, ax = plt.subplots(figsize=(6, 6))
+
+draw_boxes(
+    ax,
+    image,
+    example_props,
+    np.zeros(len(example_props), dtype=int),
+    title='Selective Search Proposals'
+)
+
+plt.show()
+
+
+# ---------------- PRECOMPUTE TRAINING PROPOSALS ----------------
+
+# Generate proposals once and reuse them in R-CNN and Fast R-CNN.
+# This avoids running Selective Search during every training epoch.
+
+for sample in train_data:
+
+    sample['proposals'] = selective_search(sample['image'])
+
+
+# ============================================================
+# 06. POSITIVE AND NEGATIVE PROPOSAL SAMPLING
+# ============================================================
+
+# During training, compare proposals with ground-truth boxes.
+#
+# Positive proposal: contains an object.
+# Negative proposal: treated as background.
+#
+# R-CNN notebook settings:
+# IoU >= 0.5         : positive
+# IoU < 0.3          : negative
+# 0.3 <= IoU < 0.5   : ignored
+# Maximum 8 positives and 16 negatives per image.
+#
+# Fast R-CNN notebook settings:
+# IoU >= 0.5         : positive
+# IoU < 0.5          : negative
+# Maximum 16 positives and 48 negatives per image.
+#
+# These are simplified notebook settings, not universal rules.
+
+
+def sample_proposals(proposals, gt_boxes, gt_labels,
+                     num_pos, num_neg, neg_iou):
+
+    # Add ground-truth boxes to proposals.
+    # This helps ensure positive training samples exist.
+    boxes = np.vstack([gt_boxes, proposals])
+
+    # Calculate IoU between each proposal and each GT box
+    # Shape: (number of proposals, number of GT boxes)
+    ious = np.stack([
+        compute_iou(gt, boxes)
+        for gt in gt_boxes
+    ], axis=1)
+
+    # Maximum IoU for each proposal
+    best_iou = ious.max(axis=1)
+
+    # Index of best matching ground-truth box
+    best_gt = ious.argmax(axis=1)
+
+    # Find positive and negative proposal indices
+    pos = np.where(best_iou >= 0.5)[0]
+    neg = np.where(best_iou < neg_iou)[0]
+
+    # Randomly select a limited number of samples
+    pos = np.random.permutation(pos)[:num_pos]
+    neg = np.random.permutation(neg)[:num_neg]
+
+    # Combine selected positive and negative indices
+    keep = np.concatenate([pos, neg])
+
+    # Initially assign background class 0
+    labels = np.zeros(len(keep), dtype=np.int64)
+
+    # Assign actual fruit classes to positive proposals
+    labels[:len(pos)] = gt_labels[best_gt[pos]]
+
+    # Find corresponding ground-truth box for each proposal
+    matched_gt = gt_boxes[best_gt[keep]]
+
+    return boxes[keep], labels, matched_gt
+
+
+# Example: R-CNN proposal sampling
+sample = train_data[0]
+
+boxes, labels, matched_gt = sample_proposals(
+    sample['proposals'],
+    sample['boxes'],
+    sample['labels'],
+    num_pos=8,
+    num_neg=16,
+    neg_iou=0.3
+)
+
+# boxes      : selected region proposals
+# labels     : fruit class or background
+# matched_gt : corresponding ground-truth boxes
+
+
+# ============================================================
+# 07. BOUNDING BOX REGRESSION - ENCODE AND DECODE
+# ============================================================
+
+# Region proposals may not perfectly cover objects.
+# Bounding box regression improves their position and size.
+#
+# Four predicted corrections:
+# tx = horizontal center correction
+# ty = vertical center correction
+# tw = width correction
+# th = height correction
+#
+# p = proposal
+# g = ground truth
+#
+# tx = (gx - px) / pw
+# ty = (gy - py) / ph
+# tw = log(gw / pw)
+# th = log(gh / ph)
+#
+# Regression is trained on FOREGROUND proposals only.
+# Background does not have an object box to refine.
+
+
+# Convert corner coordinates into center coordinates and size
+def to_center(boxes):
+
+    w = boxes[:, 2] - boxes[:, 0]
+    h = boxes[:, 3] - boxes[:, 1]
+
+    cx = boxes[:, 0] + w / 2
+    cy = boxes[:, 1] + h / 2
+
+    return cx, cy, w, h
+
+
+# ---------------- ENCODING: USED DURING TRAINING ----------------
+
+# Calculate corrections needed to turn proposal into GT box.
+def encode_boxes(proposals, gt):
+
+    px, py, pw, ph = to_center(proposals)
+    gx, gy, gw, gh = to_center(gt)
+
+    tx = (gx - px) / pw
+    ty = (gy - py) / ph
+
+    tw = np.log(gw / pw)
+    th = np.log(gh / ph)
+
+    # Output shape: (N, 4)
+    return np.stack([tx, ty, tw, th], axis=1)
+
+
+# ---------------- DECODING: USED DURING TESTING ----------------
+
+# Apply predicted corrections to original proposals.
+def decode_boxes(proposals, deltas):
+
+    px, py, pw, ph = to_center(proposals)
+
+    # Correct center position
+    cx = px + deltas[:, 0] * pw
+    cy = py + deltas[:, 1] * ph
+
+    # Correct width and height
+    # exp reverses log used during encoding
+    w = pw * np.exp(deltas[:, 2])
+    h = ph * np.exp(deltas[:, 3])
+
+    # Convert back into corner coordinates
+    boxes = np.stack([
+        cx - w / 2,
+        cy - h / 2,
+        cx + w / 2,
+        cy + h / 2
+    ], axis=1)
+
+    # Keep boxes inside image boundaries
+    return boxes.clip(0, IMG_SIZE - 1)
+
+
+# MEMORY TRICK:
+# Encode = calculate required correction.
+# Decode = apply predicted correction.
+
+
+# ============================================================
+# 08. NON-MAXIMUM SUPPRESSION (NMS)
+# ============================================================
+
+# Problem: Model may detect the same object multiple times.
+#
+# NMS:
+# 1. Select highest-scoring bounding box.
+# 2. Remove lower-scoring boxes with excessive IoU.
+# 3. Repeat for remaining boxes.
+#
+# Lower NMS threshold = more aggressive suppression.
+# Higher NMS threshold = more overlapping boxes retained.
+#
+# Class-wise NMS compares boxes belonging to the SAME class.
+# An apple box does not suppress a banana box.
+
+
+def class_wise_nms(boxes, scores, labels):
+
+    # Handle empty detections
+    if len(boxes) == 0:
+        return boxes, scores, labels
+
+    # Remove invalid or collapsed boxes before NMS
+    valid = (
+        np.isfinite(boxes).all(axis=1) &
+        (boxes[:, 2] > boxes[:, 0]) &
+        (boxes[:, 3] > boxes[:, 1])
+    )
+
+    boxes = boxes[valid]
+    scores = scores[valid]
+    labels = labels[valid]
+
+    if len(boxes) == 0:
+        return boxes, scores, labels
+
+    # batched_nms arguments:
+    # boxes         : (N, 4), xyxy format
+    # scores        : (N,), detection scores
+    # labels        : (N,), class IDs
+    # iou_threshold : overlap threshold
+
+    keep = batched_nms(
+        torch.tensor(boxes, dtype=torch.float32),
+        torch.tensor(scores, dtype=torch.float32),
+        torch.tensor(labels, dtype=torch.int64),
+        NMS_THRESHOLD
+    ).numpy()
+
+    # Returns indices of retained boxes
+    return boxes[keep], scores[keep], labels[keep]
+
+
+# Helper: return correctly shaped empty detections
+def empty_detection():
+
+    return {
+        'boxes': np.zeros((0, 4), dtype=np.float32),
+        'labels': np.zeros(0, dtype=np.int64),
+        'scores': np.zeros(0, dtype=np.float32)
+    }
+
+
+# ============================================================
+# 09. CNN FEATURE EXTRACTION - PRETRAINED RESNET-18
+# ============================================================
+
+# Original R-CNN uses AlexNet.
+# This simplified implementation uses pretrained ResNet-18.
+#
+# Remove final classification layer because:
+# CNN extracts features.
+# SVM performs object classification separately.
+
+resnet = torchvision.models.resnet18(
+    weights=torchvision.models.ResNet18_Weights.DEFAULT
+)
+
+# Replace final FC layer with identity operation
+resnet.fc = nn.Identity()
+
+# Move to device and use evaluation mode
+resnet = resnet.to(DEVICE).eval()
+
+# ResNet-18 now returns 512 features per input region.
+
+
+# ---------------- IMAGE NORMALIZATION ----------------
+
+# ImageNet mean and standard deviation for RGB channels
+MEAN = torch.tensor([
+    0.485, 0.456, 0.406
+]).view(3, 1, 1)
+
+STD = torch.tensor([
+    0.229, 0.224, 0.225
+]).view(3, 1, 1)
+
+
+def to_tensor(image):
+
+    # NumPy array -> PyTorch tensor
+    # permute: HWC -> CHW
+    # Divide by 255: pixel range 0-255 -> 0-1
+
+    t = torch.from_numpy(image).permute(2, 0, 1).float()
+    t = t / 255.0
+
+    # Normalize according to pretrained CNN requirements
+    return (t - MEAN) / STD
+
+
+# ---------------- EXTRACT FEATURES FROM EACH REGION ----------------
+
+# This is the MAIN characteristic of classic R-CNN.
+# Each proposed region is cropped and processed independently.
+
+def extract_features(image, boxes):
+
+    if len(boxes) == 0:
+        return np.empty((0, 512), dtype=np.float32)
+
+    features = []
+
+    # Process 64 crops at a time to save memory
+    for start in range(0, len(boxes), 64):
+
+        crops = []
+
+        for x1, y1, x2, y2 in boxes[start:start+64].astype(int):
+
+            # Crop region: image[rows, columns]
+            # Rows correspond to y, columns correspond to x
+            crop = image[y1:y2+1, x1:x2+1]
+
+            # Resize every crop to CNN input size
+            crop = cv2.resize(crop, (224, 224))
+
+            # Convert crop to normalized tensor
+            crops.append(to_tensor(crop))
+
+        # Combine individual crops into a batch
+        batch = torch.stack(crops).to(DEVICE)
+
+        # No gradient tracking because CNN is a fixed extractor
+        with torch.no_grad():
+
+            # CNN generates 512 features per region
+            feats = resnet(batch)
+
+            features.append(feats.cpu())
+
+    # Combine all feature batches
+    return torch.cat(features).numpy()
+
+
+# IMPORTANT SHAPES:
+# Original crop      : variable size
+# Resized crop       : (224, 224, 3)
+# Tensor             : (3, 224, 224)
+# Batch              : (N, 3, 224, 224)
+# Extracted features : (N, 512)
+#
+# torch.stack() creates a new batch dimension.
+# torch.cat() joins existing tensors along a dimension.
+
+
+# ============================================================
+# 10. CLASSIC R-CNN - ACTUAL LAB TASK (MOST IMPORTANT)
+# ============================================================
+
+# Complete pipeline:
+# 1. Generate region proposals using Selective Search.
+# 2. Label proposals using IoU.
+# 3. Crop and resize every region.
+# 4. Extract CNN features independently.
+# 5. Train SVM classifier.
+# 6. Train bounding box regressor.
+# 7. Predict classes and refine boxes.
+# 8. Apply NMS.
+#
+# This is a simplified R-CNN with a fixed pretrained backbone,
+# not an exact reproduction of the original AlexNet training.
+
+
+# ---------------- A. PREPARE TRAINING FEATURES ----------------
+
+X = []       # CNN features for SVM
+y = []       # Class labels for SVM
+
+reg_X = []   # Foreground features for box regression
+reg_y = []   # Required bounding box corrections
+
+for sample in train_data:
+
+    # Select positive and negative proposals
+    boxes, labels, matched_gt = sample_proposals(
+        sample['proposals'],
+        sample['boxes'],
+        sample['labels'],
+        num_pos=8,
+        num_neg=16,
+        neg_iou=0.3
+    )
+
+    # Extract CNN features from every region
+    feats = extract_features(sample['image'], boxes)
+
+    # Store all features for classification
+    X.append(feats)
+    y.append(labels)
+
+    # Only foreground proposals for regression
+    pos = labels > 0
+
+    reg_X.append(feats[pos])
+
+    # Calculate required box corrections
+    reg_y.append(
+        encode_boxes(boxes[pos], matched_gt[pos])
+    )
+
+
+# Combine training data from all images
+X = np.vstack(X)
+y = np.concatenate(y)
+
+reg_X = np.vstack(reg_X)
+reg_y = np.vstack(reg_y)
+
+print("SVM training shape:", X.shape)
+print("Regression training shape:", reg_X.shape)
+
+# SVM requires at least two distinct classes.
+assert len(np.unique(y)) >= 2, "Need more training classes"
+assert len(reg_X) > 0, "No foreground samples"
+
+# X     : (N, 512)
+# y     : (N,)
+# reg_X : (number of positive proposals, 512)
+# reg_y : (number of positive proposals, 4)
+
+
+# ---------------- B. TRAIN SVM CLASSIFIER ----------------
+
+# StandardScaler standardizes features:
+# approximately zero mean and unit variance.
+#
+# IMPORTANT: Fit scaler on TRAINING data only.
+
+scaler = StandardScaler().fit(X)
+
+# LinearSVC = linear Support Vector Classifier
+# C controls error penalty relative to regularization.
+# max_iter = maximum training iterations.
+
+svm = LinearSVC(
+    C=1.0,
+    max_iter=10000
+)
+
+svm.fit(scaler.transform(X), y)
+
+print("SVM training accuracy:",
+      svm.score(scaler.transform(X), y))
+
+# Training accuracy is NOT test accuracy.
+
+
+# ---------------- C. TRAIN BOUNDING BOX REGRESSOR ----------------
+
+# Ridge = linear regression with L2 regularization.
+# alpha controls regularization strength.
+# This regressor predicts four box corrections.
+
+regressor = Ridge(alpha=1.0)
+
+regressor.fit(
+    scaler.transform(reg_X),
+    reg_y
+)
+
+
+# ---------------- D. R-CNN INFERENCE / OBJECT DETECTION ----------------
+
+def rcnn_detect(image):
+
+    # Step 1: Generate candidate regions
+    proposals = selective_search(image)
+
+    if len(proposals) == 0:
+        return empty_detection()
+
+    # Step 2: Extract CNN features from each proposal
+    feats = extract_features(image, proposals)
+
+    # Apply same scaler used during training
+    feats = scaler.transform(feats)
+
+    # Step 3: Get SVM decision scores
+    scores = svm.decision_function(feats)
+
+    # Binary SVM returns a 1D score array.
+    # Convert into two class scores if needed.
+    if scores.ndim == 1:
+        scores = np.stack([-scores, scores], axis=1)
+
+    # Find class with maximum score for each region
+    labels = svm.classes_[scores.argmax(axis=1)]
+
+    # Maximum score for each proposal
+    best = scores.max(axis=1)
+
+    # Keep foreground detections with positive SVM scores
+    keep = (labels > 0) & (best > 0)
+
+    # Safety check: no accepted foreground predictions
+    if not keep.any():
+        return empty_detection()
+
+    # Step 4: Predict bounding box corrections
+    deltas = regressor.predict(feats[keep])
+
+    # Apply predicted corrections
+    boxes = decode_boxes(proposals[keep], deltas)
+
+    # Step 5: Remove duplicate detections
+    boxes, best, labels = class_wise_nms(
+        boxes,
+        best[keep],
+        labels[keep]
+    )
+
+    return {
+        'boxes': boxes,
+        'labels': labels,
+        'scores': best
+    }
+
+
+# ---------------- E. TEST R-CNN ----------------
+
+rcnn_preds = []
+
+start = time.time()
+
+for sample in test_data:
+
+    prediction = rcnn_detect(sample['image'])
+
+    rcnn_preds.append(prediction)
+
+# Average inference time includes Selective Search
+rcnn_time = (time.time() - start) / len(test_data)
+
+print("R-CNN time per image:", rcnn_time)
+
+show_predictions(rcnn_preds, test_data, 'R-CNN')
+
+
+# IMPORTANT R-CNN FACTS:
+# SVM decision scores are NOT probabilities.
+# Scores can be negative or positive.
+# They do not necessarily sum to 1.
+#
+# R-CNN is slow because CNN processes every region separately.
+# Batch processing crops does not create a shared feature map.
+
+
+# ============================================================
+# 11. FAST R-CNN
+# ============================================================
+
+# Main improvement:
+# CNN processes the ENTIRE image only once.
+#
+# Selective Search still generates region proposals.
+# RoI Pooling extracts fixed-size features for each proposal
+# from the shared feature map.
+#
+# RoI = Region of Interest.
+#
+# RoI Pooling converts differently sized regions into
+# fixed-size features using max pooling.
+#
+# Classification: Softmax (instead of SVM)
+# Regression: Integrated regression head
+#
+# Main bottleneck: Selective Search is still slow.
+
+
+# ---------------- A. DEFINE FAST R-CNN MODEL ----------------
+
+class FastRCNN(nn.Module):
+
+    def __init__(self, num_classes):
+
+        super().__init__()
+
+        # Load pretrained ResNet-18
+        r = torchvision.models.resnet18(
+            weights=torchvision.models.ResNet18_Weights.DEFAULT
+        )
+
+        # Keep convolutional layers up to layer3.
+        # Output has 256 channels and total stride 16.
+        # Do not include final pooling and classification layer.
+
+        self.backbone = nn.Sequential(
+            r.conv1,
+            r.bn1,
+            r.relu,
+            r.maxpool,
+            r.layer1,
+            r.layer2,
+            r.layer3
+        )
+
+        # Freeze CNN backbone for faster training.
+        # Only newly added FC layers and heads are trained.
+        for p in self.backbone.parameters():
+            p.requires_grad = False
+
+        # Fully connected layer
+        # RoI output: (K, 256, 7, 7)
+        # Flatten:    (K, 12544)
+        # FC output:  (K, 512)
+
+        self.fc = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(256 * 7 * 7, 512),
+            nn.ReLU()
+        )
+
+        # Classification head: predicts raw class logits
+        self.cls_head = nn.Linear(512, num_classes)
+
+        # Regression head: predicts tx, ty, tw, th
+        # This simplified implementation is class-agnostic.
+        self.box_head = nn.Linear(512, 4)
+
+
+    def forward(self, image, boxes):
+
+        # CNN processes whole image ONLY ONCE.
+        # Input:       (1, 3, 400, 400)
+        # Feature map: (1, 256, 25, 25)
+
+        feature_map = self.backbone(image)
+
+        # RoI Pooling:
+        # feature_map = shared CNN features
+        # [boxes] = list containing proposals for one image
+        # output_size = fixed spatial output size (7, 7)
+        # spatial_scale = 1 / backbone stride = 1/16
+        #
+        # Example: image coordinate 160 maps to
+        # feature-map coordinate 160/16 = 10.
+
+        pooled = roi_pool(
+            feature_map,
+            [boxes],
+            output_size=(7, 7),
+            spatial_scale=1/16
+        )
+
+        # Fixed-size features for every proposal
+        # Shape: (K, 256, 7, 7)
+
+        x = self.fc(pooled)
+
+        # Return classification and regression predictions
+        return self.cls_head(x), self.box_head(x)
+
+
+# Create model
+fast_model = FastRCNN(NUM_CLASSES).to(DEVICE)
+
+# Set training mode, but keep frozen backbone in eval mode.
+# This prevents BatchNorm running statistics from changing.
+fast_model.train()
+fast_model.backbone.eval()
+
+
+# ---------------- B. TRAIN FAST R-CNN ----------------
+
+# Multi-task loss:
+# Total Loss = Classification Loss + Bounding Box Loss
+#
+# Cross-entropy:
+# Applied to foreground AND background proposals.
+#
+# Smooth L1:
+# Applied ONLY to foreground proposals.
+# Behaves like squared error for small errors and
+# absolute error for large errors.
+
+optimizer = torch.optim.Adam(
+    [p for p in fast_model.parameters() if p.requires_grad],
+    lr=1e-4
+)
+
+for epoch in range(FAST_EPOCHS):
+
+    total_loss = 0
+
+    for sample in train_data:
+
+        # Sample foreground and background regions
+        boxes, labels, matched_gt = sample_proposals(
+            sample['proposals'],
+            sample['boxes'],
+            sample['labels'],
+            num_pos=16,
+            num_neg=48,
+            neg_iou=0.5
+        )
+
+        # Convert whole image into normalized tensor
+        image = to_tensor(sample['image'])
+
+        # Add batch dimension:
+        # (3, H, W) -> (1, 3, H, W)
+        image = image.unsqueeze(0).to(DEVICE)
+
+        # Convert proposals into tensor
+        rois = torch.tensor(
+            boxes,
+            dtype=torch.float32
+        ).to(DEVICE)
+
+        # Calculate bounding box regression targets
+        targets = torch.tensor(
+            encode_boxes(boxes, matched_gt),
+            dtype=torch.float32
+        ).to(DEVICE)
+
+        # Cross-entropy requires integer class labels
+        labels = torch.tensor(
+            labels,
+            dtype=torch.int64
+        ).to(DEVICE)
+
+        # Forward pass
+        class_scores, box_deltas = fast_model(image, rois)
+
+        # Classification loss on all proposals
+        cls_loss = F.cross_entropy(class_scores, labels)
+
+        # Select foreground proposals
+        fg = labels > 0
+
+        # Bounding box regression loss on foreground only
+        if fg.any():
+
+            box_loss = F.smooth_l1_loss(
+                box_deltas[fg],
+                targets[fg]
+            )
+
+        else:
+            # Avoid NaN loss when no foreground exists
+            box_loss = box_deltas.sum() * 0.0
+
+        # Combine both losses
+        loss = cls_loss + box_loss
+
+        # Clear previous gradients
+        optimizer.zero_grad()
+
+        # Calculate new gradients
+        loss.backward()
+
+        # Update trainable model weights
+        optimizer.step()
+
+        total_loss += loss.item()
+
+    print(
+        "Epoch:", epoch + 1,
+        "Loss:", total_loss / len(train_data)
+    )
+
+
+# IMPORTANT:
+# Do NOT apply softmax before F.cross_entropy().
+# Cross-entropy expects raw logits.
+# Apply softmax during inference to obtain probabilities.
+
+
+# ---------------- C. FAST R-CNN INFERENCE ----------------
+
+fast_model.eval()
+
+
+def fast_rcnn_detect(image):
+
+    # Generate proposals using Selective Search
+    proposals = selective_search(image)
+
+    if len(proposals) == 0:
+        return empty_detection()
+
+    # Disable gradient tracking during inference
+    with torch.no_grad():
+
+        image_tensor = to_tensor(image).unsqueeze(0).to(DEVICE)
+
+        roi_tensor = torch.tensor(
+            proposals,
+            dtype=torch.float32
+        ).to(DEVICE)
+
+        # CNN once, then RoI Pooling for all proposals
+        class_scores, box_deltas = fast_model(
+            image_tensor,
+            roi_tensor
+        )
+
+        # Convert raw logits into class probabilities.
+        # dim=1 means apply softmax across classes.
+        probs = F.softmax(
+            class_scores,
+            dim=1
+        ).cpu().numpy()
+
+    # Ignore background column when selecting fruit classes.
+    # +1 restores actual class IDs after removing column 0.
+    labels = probs[:, 1:].argmax(axis=1) + 1
+
+    scores = probs[:, 1:].max(axis=1)
+
+    # Keep sufficiently confident predictions
+    keep = scores >= SCORE_THRESHOLD
+
+    if not keep.any():
+        return empty_detection()
+
+    # Apply bounding box corrections
+    boxes = decode_boxes(
+        proposals[keep],
+        box_deltas.cpu().numpy()[keep]
+    )
+
+    # Remove duplicate detections
+    boxes, scores, labels = class_wise_nms(
+        boxes,
+        scores[keep],
+        labels[keep]
+    )
+
+    return {
+        'boxes': boxes,
+        'labels': labels,
+        'scores': scores
+    }
+
+
+# ---------------- D. TEST FAST R-CNN ----------------
+
+fast_preds = []
+
+start = time.time()
+
+for sample in test_data:
+
+    fast_preds.append(
+        fast_rcnn_detect(sample['image'])
+    )
+
+fast_time = (time.time() - start) / len(test_data)
+
+print("Fast R-CNN time per image:", fast_time)
+
+show_predictions(fast_preds, test_data, 'Fast R-CNN')
+
+
+# FAST R-CNN IMPORTANT SHAPES:
+#
+# K = number of region proposals
+#
+# Input image         : (1, 3, 400, 400)
+# Shared feature map  : (1, 256, 25, 25)
+# RoI Pooling output  : (K, 256, 7, 7)
+# Flatten output      : (K, 12544)
+# FC output           : (K, 512)
+# Classification      : (K, 4)
+# Box regression      : (K, 4)
+#
+# spatial_scale = 1/16 because backbone stride = 16.
+# 400 / 16 = 25
+# 256 * 7 * 7 = 12544
+
+
+# ============================================================
+# 12. FASTER R-CNN - PRETRAINED TORCHVISION MODEL
+# ============================================================
+
+# Faster R-CNN replaces Selective Search with RPN.
+#
+# RPN = Region Proposal Network.
+#
+# RPN uses the shared CNN feature map.
+# It evaluates anchor boxes of different sizes/aspect ratios.
+#
+# RPN predicts:
+# 1. Objectness score (object or background).
+# 2. Bounding box corrections for anchors.
+#
+# RPN does NOT predict final object classes.
+# Final detection head predicts apple, banana, orange, etc.
+#
+# Original Faster R-CNN uses RoI Pooling.
+# Modern Torchvision implementation uses RoI Align.
+#
+# Torchvision handles RPN, anchors, regression and NMS internally.
+
+
+# ---------------- A. LOAD PRETRAINED FASTER R-CNN ----------------
+
+from torchvision.models.detection import (
+    fasterrcnn_mobilenet_v3_large_fpn,
+    FasterRCNN_MobileNet_V3_Large_FPN_Weights
+)
+
+from torchvision.models.detection.faster_rcnn import (
+    FastRCNNPredictor
+)
+
+# Load pretrained model with MobileNetV3 backbone
+# FPN = Feature Pyramid Network
+# Pretrained weights are from COCO object detection.
+
+faster_model = fasterrcnn_mobilenet_v3_large_fpn(
+    weights=FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT
+)
+
+# Get number of input features of existing classification head
+in_features = (
+    faster_model.roi_heads.box_predictor.cls_score.in_features
+)
+
+# Replace existing prediction head for our dataset.
+# FastRCNNPredictor replaces classification and box regression.
+#
+# 3 fruit classes + 1 background = 4 classes.
+
+faster_model.roi_heads.box_predictor = FastRCNNPredictor(
+    in_features,
+    NUM_CLASSES
+)
+
+faster_model = faster_model.to(DEVICE)
+
+
+# ---------------- B. PREPARE IMAGES AND TARGETS ----------------
+
+# Torchvision Faster R-CNN expects:
+#
+# images: list of tensors
+# Each image: (3, H, W), float values from 0 to 1
+#
+# targets: list of dictionaries
+# boxes: Float32 tensor (N, 4)
+# labels: Int64 tensor (N,)
+#
+# IMPORTANT:
+# Do NOT manually apply ImageNet mean/std normalization here.
+# Torchvision Faster R-CNN normalizes images internally.
+
+
+def to_faster_input(sample):
+
+    # Convert RGB image into tensor
+    image = torch.from_numpy(sample['image'])
+
+    # HWC -> CHW and normalize pixel range
+    image = image.permute(2, 0, 1).float() / 255.0
+
+    # Prepare ground-truth dictionary
+    target = {
+        'boxes': torch.tensor(
+            sample['boxes'],
+            dtype=torch.float32
+        ),
+
+        'labels': torch.tensor(
+            sample['labels'],
+            dtype=torch.int64
+        )
+    }
+
+    return image, target
+
+
+# ---------------- C. TRAIN FASTER R-CNN ----------------
+
+# SGD optimizer:
+# lr = learning rate
+# momentum = uses previous update direction
+# weight_decay = regularization
+
+optimizer = torch.optim.SGD(
+    [p for p in faster_model.parameters() if p.requires_grad],
+    lr=0.005,
+    momentum=0.9,
+    weight_decay=0.0005
+)
+
+# Training mode: model returns a dictionary of losses
+faster_model.train()
+
+for epoch in range(FASTER_EPOCHS):
+
+    # Shuffle training images each epoch
+    order = list(range(len(train_data)))
+    random.shuffle(order)
+
+    total_loss = 0
+    num_batches = 0
+
+    # Process images in batches
+    for start in range(0, len(order), BATCH_SIZE):
+
+        images = []
+        targets = []
+
+        for i in order[start:start+BATCH_SIZE]:
+
+            image, target = to_faster_input(train_data[i])
+
+            # Move image to CPU/GPU
+            images.append(image.to(DEVICE))
+
+            # Move target tensors to CPU/GPU
+            targets.append({
+                k: v.to(DEVICE)
+                for k, v in target.items()
+            })
+
+        # Training mode requires images AND targets
+        loss_dict = faster_model(images, targets)
+
+        # Combine all four losses
+        loss = sum(loss_dict.values())
+
+        # Clear previous gradients
+        optimizer.zero_grad()
+
+        # Backpropagation
+        loss.backward()
+
+        # Update model weights
+        optimizer.step()
+
+        total_loss += loss.item()
+        num_batches += 1
+
+    print(
+        "Epoch:", epoch + 1,
+        "Loss:", total_loss / num_batches
+    )
+
+print("Last loss dictionary:", loss_dict)
+
+
+# FASTER R-CNN FOUR LOSSES:
+#
+# loss_classifier  : final object classification
+# loss_box_reg     : final bounding box regression
+# loss_objectness  : RPN object/background prediction
+# loss_rpn_box_reg : RPN anchor box correction
+#
+# Total loss = sum of all four losses.
+
+
+# ---------------- D. FASTER R-CNN INFERENCE ----------------
+
+# Evaluation mode: model returns predictions instead of losses.
+faster_model.eval()
+
+
+def faster_rcnn_detect(image):
+
+    # Convert image to tensor with pixel range 0-1
+    image = torch.from_numpy(image)
+    image = image.permute(2, 0, 1).float() / 255.0
+
+    with torch.no_grad():
+
+        # Model takes a LIST of images.
+        # Output is a list of prediction dictionaries.
+        # [0] selects predictions for the first image.
+
+        out = faster_model([image.to(DEVICE)])[0]
+
+    # Keep sufficiently confident predictions
+    keep = out['scores'] >= SCORE_THRESHOLD
+
+    return {
+        'boxes': out['boxes'][keep].cpu().numpy(),
+        'labels': out['labels'][keep].cpu().numpy(),
+        'scores': out['scores'][keep].cpu().numpy()
+    }
+
+
+# NMS is already applied internally by Faster R-CNN.
+# No need to manually implement Selective Search or NMS here.
+#
+# NOTE:
+# Faster R-CNN uses its own internal NMS thresholds.
+# The common NMS_THRESHOLD variable above applies to
+# our custom R-CNN and Fast R-CNN implementations.
+
+
+# ---------------- E. TEST FASTER R-CNN ----------------
+
+faster_preds = []
+
+start = time.time()
+
+for sample in test_data:
+
+    faster_preds.append(
+        faster_rcnn_detect(sample['image'])
+    )
+
+faster_time = (time.time() - start) / len(test_data)
+
+print("Faster R-CNN time per image:", faster_time)
+
+show_predictions(
+    faster_preds,
+    test_data,
+    'Faster R-CNN'
+)
+
+
+# IMPORTANT: TRAINING VS INFERENCE
+#
+# model.train():
+# - Images and targets required.
+# - Returns loss dictionary.
+# - Gradients calculated for training.
+#
+# model.eval():
+# - Only images required for inference.
+# - Returns boxes, labels and scores.
+# - Changes behavior of layers such as BatchNorm and Dropout.
+#
+# torch.no_grad():
+# - Disables gradient tracking.
+# - Saves memory and computation.
+#
+# model.eval() does NOT automatically disable gradients.
+# Use model.eval() AND torch.no_grad() for inference.
+
+
+# ============================================================
+# 13. MODEL EVALUATION - PRECISION, RECALL AND COMPARISON
+# ============================================================
+
+# True Positive (TP):
+# Correct class, IoU >= 0.5, GT not already matched.
+#
+# False Positive (FP):
+# Incorrect detection, poor overlap or duplicate detection.
+#
+# False Negative (FN):
+# Ground-truth object not detected.
+#
+# Precision = TP / (TP + FP)
+# Recall    = TP / (TP + FN)
+#
+# Example:
+# Actual objects = 10
+# Predicted objects = 8
+# Correct detections = 6
+#
+# TP = 6, FP = 2, FN = 4
+# Precision = 6/8  = 0.75
+# Recall    = 6/10 = 0.60
+
+
+def evaluate(predictions, data):
+
+    tp = 0
+    num_detections = 0
+    num_objects = 0
+
+    for pred, sample in zip(predictions, data):
+
+        # Ground-truth boxes and class labels
+        gt_boxes = sample['boxes']
+        gt_labels = sample['labels']
+
+        # Each ground-truth object can be matched only once.
+        matched = np.zeros(len(gt_boxes), dtype=bool)
+
+        num_detections += len(pred['boxes'])
+        num_objects += len(gt_boxes)
+
+        # Process highest-scoring detections first
+        for i in np.argsort(-pred['scores']):
+
+            # Calculate IoU with ground-truth boxes
+            ious = compute_iou(
+                pred['boxes'][i],
+                gt_boxes
+            )
+
+            # Reject ground truths belonging to wrong class
+            ious[gt_labels != pred['labels'][i]] = 0
+
+            # Reject already matched ground truths
+            ious[matched] = 0
+
+            # Correct detection requires IoU >= 0.5
+            if len(ious) > 0 and ious.max() >= 0.5:
+
+                # Mark best matching object as used
+                matched[ious.argmax()] = True
+
+                tp += 1
+
+    # TP + FP = total detections
+    # TP + FN = total ground-truth objects
+
+    precision = tp / num_detections if num_detections else 0
+    recall = tp / num_objects if num_objects else 0
+
+    return precision, recall
+
+
+# ---------------- A. COMPARE ALL THREE MODELS ----------------
+
+results = []
+
+for name, preds, t in [
+    ('R-CNN', rcnn_preds, rcnn_time),
+    ('Fast R-CNN', fast_preds, fast_time),
+    ('Faster R-CNN', faster_preds, faster_time)
+]:
+
+    precision, recall = evaluate(preds, test_data)
+
+    results.append({
+        'Model': name,
+        'Time per image (s)': round(t, 3),
+        'Precision': round(precision, 3),
+        'Recall': round(recall, 3)
+    })
+
+# Convert results into a table
+results = pd.DataFrame(results)
+
+print(results)
+
+
+# ---------------- B. SIDE-BY-SIDE DETECTIONS ----------------
+
+# Display results from all three models on SAME test images.
+
+n = min(3, len(test_data))
+
+fig, axes = plt.subplots(
+    3, n,
+    figsize=(4*n, 12),
+    squeeze=False
+)
+
+models = [
+    ('R-CNN', rcnn_preds),
+    ('Fast R-CNN', fast_preds),
+    ('Faster R-CNN', faster_preds)
+]
+
+for row, (name, preds) in enumerate(models):
+
+    for col in range(n):
+
+        p = preds[col]
+
+        draw_boxes(
+            axes[row, col],
+            test_data[col]['image'],
+            p['boxes'],
+            p['labels'],
+            p['scores'],
+            title=name
+        )
+
+plt.tight_layout()
+plt.show()
+
+
+# ---------------- C. COMPARISON GRAPHS (OPTIONAL) ----------------
+
+# Graph 1: Average inference time
+plt.figure()
+
+plt.bar(
+    results['Model'],
+    results['Time per image (s)']
+)
+
+plt.ylabel('Seconds per image')
+plt.title('Inference Time Comparison')
+plt.show()
+
+
+# Graph 2: Precision and Recall
+x = np.arange(3)
+
+plt.figure()
+
+plt.bar(
+    x - 0.2,
+    results['Precision'],
+    width=0.4,
+    label='Precision'
+)
+
+plt.bar(
+    x + 0.2,
+    results['Recall'],
+    width=0.4,
+    label='Recall'
+)
+
+plt.xticks(x, results['Model'])
+plt.ylim(0, 1)
+plt.legend()
+plt.title('Precision and Recall Comparison')
+plt.show()
+
+# IMPORTANT:
+# Faster R-CNN is generally architecturally more efficient.
+# However, actual speed and accuracy depend on hardware,
+# backbone, image size, proposal count and training settings.
+# Never assume it always produces the highest measured accuracy.
+
+
+# ============================================================
+# 14. LAB MANUAL - BCCD DATASET AND KERAS FASTER R-CNN
+# ============================================================
+
+# THIS SECTION IS FOR MANUAL-BASED EXAM QUESTIONS ONLY.
+# Do NOT use BCCD for the actual assigned R-CNN task.
+#
+# BCCD = Blood Cell Count and Detection dataset.
+#
+# RBC       : Red Blood Cells, carry oxygen using hemoglobin.
+# WBC       : White Blood Cells, immune defense.
+# Platelets : Help blood clotting.
+#
+# Manual training dataset statistics:
+# Unique images = 254
+# RBC           = 2909
+# WBC           = 262
+# Platelets     = 252
+#
+# CSV columns:
+# image_names, cell_type, xmin, xmax, ymin, ymax
+#
+# NOTE:
+# The following functions are separate manual examples.
+# Call them only when BCCD dataset is available.
+
+
+# ---------------- A. EXPLORE BCCD DATASET ----------------
+
+def explore_bccd(csv_path='train.csv',
+                 image_path='images/1.jpg'):
+
+    # Read CSV annotation file
+    train = pd.read_csv(csv_path)
+
+    # Display first five rows
+    print(train.head())
+
+    # Count unique image filenames
+    print(train['image_names'].nunique())
+
+    # Count number of objects per cell class
+    print(train['cell_type'].value_counts())
+
+    # Load and display image
+    img = plt.imread(image_path)
+
+    plt.imshow(img)
+    plt.axis('off')
+    plt.show()
+
+    return train
+
+
+# Example:
+# train = explore_bccd()
+
+
+# ---------------- B. DRAW BCCD BOUNDING BOXES ----------------
+
+def draw_bccd(train, image_path='images/1.jpg'):
+
+    img = plt.imread(image_path)
+
+    fig = plt.figure()
+
+    # add_axes([left, bottom, width, height])
+    ax = fig.add_axes([0, 0, 1, 1])
+
+    ax.imshow(img)
+
+    # Select annotations belonging to image 1.jpg
+    rows = train[train.image_names == '1.jpg']
+
+    # iterrows returns index and row
+    for index, row in rows.iterrows():
+
+        # Calculate rectangle dimensions
+        width = row.xmax - row.xmin
+        height = row.ymax - row.ymin
+
+        # Assign different colors to different cell classes
+        if row.cell_type == 'RBC':
+            edgecolor = 'r'
+
+        elif row.cell_type == 'WBC':
+            edgecolor = 'b'
+
+        else:
+            edgecolor = 'g'
+
+        # Display cell type near bounding box
+        ax.annotate(
+            row.cell_type,
+            xy=(row.xmax - 40, row.ymin + 20),
+            color=edgecolor
+        )
+
+        # Draw rectangle
+        rect = patches.Rectangle(
+            (row.xmin, row.ymin),
+            width,
+            height,
+            edgecolor=edgecolor,
+            facecolor='none'
+        )
+
+        ax.add_patch(rect)
+
+    plt.show()
+
+
+# Example:
+# draw_bccd(train)
+
+
+# ---------------- C. PREPARE KERAS FASTER R-CNN ANNOTATIONS ----------------
+
+# Keras-frcnn expects each annotation in this format:
+#
+# filepath,x1,y1,x2,y2,class_name
+#
+# Example:
+# train_images/1.jpg,68,154,165,249,RBC
+#
+# IMPORTANT:
+# CSV column order and required annotation order are different.
+# Required box order: xmin, ymin, xmax, ymax
+
+
+def prepare_keras_annotations(train):
+
+    data = pd.DataFrame()
+
+    # Add image path
+    data['format'] = 'train_images/' + train['image_names']
+
+    # Append bounding box coordinates and class name
+    data['format'] = (
+        data['format'] + ',' +
+        train['xmin'].astype(str) + ',' +
+        train['ymin'].astype(str) + ',' +
+        train['xmax'].astype(str) + ',' +
+        train['ymax'].astype(str) + ',' +
+        train['cell_type']
+    )
+
+    # Save annotation text file without header or index
+    data.to_csv(
+        'annotate.txt',
+        header=None,
+        index=None,
+        sep=' '
+    )
+
+    print(data.head())
+
+    return data
+
+
+# Example:
+# annotations = prepare_keras_annotations(train)
+
+
+# ---------------- D. KERAS FASTER R-CNN TERMINAL COMMANDS ----------------
+
+# Clone repository:
+# git clone https://github.com/kbardool/keras-frcnn.git
+
+# Place training images, testing images and annotate.txt
+# in the appropriate repository folders.
+
+# Change directory:
+# cd keras-frcnn
+
+# Train model using simple annotation parser:
+# python train_frcnn.py -o simple -p annotate.txt
+
+# -o simple : simple annotation parser
+# -p        : path to annotations
+
+# For testing, the manual instructs commenting out
+# cv2.imshow() and cv2.waitKey() in test_frcnn.py
+# and enabling image saving.
+
+# Test model:
+# python test_frcnn.py -p test_images
+
+# -p test_images : path to testing images
+
+# The manual does not provide the complete internal
+# implementation of this repository.
+# It is an older Keras repository, so compatibility with
+# modern TensorFlow/Keras versions is not guaranteed.
+
+
+# ============================================================
+# 15. FINAL EXAM REVISION - THEORY AND FACTUAL MCQ TRAPS
+# ============================================================
+
+# ---------------- R-CNN (2014) ----------------
+#
+# Full form: Region-based Convolutional Neural Network.
+# Region proposals: Selective Search.
+# Original proposals: approximately 2000.
+# CNN runs separately on every region.
+# Original backbone: AlexNet.
+# Our backbone: pretrained ResNet-18.
+# Classifier: SVM.
+# Bounding box regression: separate regressor.
+# Training: multiple stages.
+# Main disadvantage: repeated CNN computation.
+# Manual illustrative inference time: 40-50 seconds/image.
+
+
+# ---------------- FAST R-CNN (2015) ----------------
+#
+# Region proposals: Selective Search.
+# CNN runs once on the whole image.
+# Uses shared convolutional feature map.
+# RoI Pooling produces fixed-size features.
+# Fully connected layers process pooled features.
+# Classifier: Softmax.
+# Classification and regression are trained together.
+# Main disadvantage: Selective Search remains a bottleneck.
+# Manual illustrative inference time: 2 seconds/image.
+
+
+# ---------------- FASTER R-CNN (2015) ----------------
+#
+# Region proposals: Region Proposal Network (RPN).
+# RPN and detection head share CNN features.
+# RPN predicts objectness and anchor corrections.
+# Final classifier predicts object classes.
+# Uses integrated classification and regression heads.
+# Can be trained end-to-end.
+# Original architecture: RoI Pooling.
+# Modern Torchvision implementation: RoI Align.
+# Manual illustrative inference time: 0.2 seconds/image.
+#
+# These timing values are from the manual, not guaranteed
+# performance measurements of our notebook.
+
+
+# ---------------- IMPORTANT FUNCTION PURPOSES ----------------
+#
+# cv2.imread()
+#     Load image from disk.
+#
+# cv2.cvtColor()
+#     Convert between BGR and RGB.
+#
+# cv2.resize()
+#     Change image dimensions.
+#
+# ET.parse()
+#     Read XML annotation document.
+#
+# root.findall('object')
+#     Find all annotated objects.
+#
+# ss.process()
+#     Generate region proposals in xywh format.
+#
+# np.vstack()
+#     Stack arrays vertically.
+#
+# np.concatenate()
+#     Join arrays along an existing axis.
+#
+# np.argmax()
+#     Return index of maximum value.
+#
+# np.where()
+#     Find indices satisfying a condition.
+#
+# np.random.permutation()
+#     Randomly shuffle values.
+#
+# nn.Identity()
+#     Return input unchanged; used to remove classification layer.
+#
+# torch.from_numpy()
+#     Convert NumPy array into tensor.
+#
+# permute(2, 0, 1)
+#     Convert HWC image into CHW format.
+#
+# unsqueeze(0)
+#     Add batch dimension.
+#
+# torch.stack()
+#     Combine tensors along a new dimension.
+#
+# torch.cat()
+#     Join tensors along an existing dimension.
+#
+# StandardScaler()
+#     Standardize extracted CNN features.
+#
+# LinearSVC()
+#     Train linear SVM classifier.
+#
+# decision_function()
+#     Return SVM decision scores, NOT probabilities.
+#
+# Ridge()
+#     Linear regression with L2 regularization.
+#
+# roi_pool()
+#     Extract fixed-size features from shared feature map.
+#
+# nn.Flatten()
+#     Flatten spatial feature dimensions.
+#
+# nn.Linear()
+#     Fully connected layer.
+#
+# nn.ReLU()
+#     Activation function: max(0, x).
+#
+# F.cross_entropy()
+#     Classification loss using raw logits.
+#
+# F.smooth_l1_loss()
+#     Bounding box regression loss.
+#
+# F.softmax()
+#     Convert logits into class probabilities.
+#
+# batched_nms()
+#     Class-wise duplicate detection removal.
+#
+# FastRCNNPredictor()
+#     Replace Faster R-CNN prediction head.
+#
+# model.train()
+#     Set training behavior.
+#
+# model.eval()
+#     Set evaluation behavior.
+#
+# torch.no_grad()
+#     Disable gradient tracking.
+#
+# optimizer.zero_grad()
+#     Clear previous gradients.
+#
+# loss.backward()
+#     Calculate gradients.
+#
+# optimizer.step()
+#     Update model weights.
+#
+# loss.item()
+#     Convert scalar loss tensor into Python number.
+
+
+# ---------------- IMPORTANT SCENARIO-BASED MCQs ----------------
+#
+# Q: CNN runs separately for every proposed region?
+# A: R-CNN.
+#
+# Q: CNN runs once but Selective Search is still used?
+# A: Fast R-CNN.
+#
+# Q: Region proposals are generated by a trainable network?
+# A: Faster R-CNN.
+#
+# Q: Why use RoI Pooling?
+# A: Convert differently sized regions into fixed-size features.
+#
+# Q: Why use spatial_scale=1/16?
+# A: Map image coordinates to feature-map coordinates.
+#
+# Q: What happens if bounding boxes are not resized with image?
+# A: Ground-truth annotations become incorrectly positioned.
+#
+# Q: Why remove final ResNet classification layer?
+# A: Obtain CNN features instead of ImageNet class predictions.
+#
+# Q: Why is regression trained only on foreground?
+# A: Background has no meaningful object box to refine.
+#
+# Q: Why include background in number of classes?
+# A: Model must distinguish objects from background.
+#
+# Q: What happens if confidence threshold decreases?
+# A: More detections retained, potentially more false positives.
+#
+# Q: What happens if NMS threshold decreases?
+# A: More aggressive removal of overlapping detections.
+#
+# Q: Difference between confidence threshold and NMS?
+# A: Confidence threshold removes low-scoring predictions.
+#    NMS removes overlapping duplicate predictions.
+#
+# Q: Difference between SVM scores and Softmax probabilities?
+# A: SVM scores are not probabilities.
+#    Softmax probabilities range from 0 to 1 and sum to 1.
+#
+# Q: Does RPN classify fruit types?
+# A: No. It predicts objectness and anchor corrections.
+#
+# Q: Why use torch.no_grad() during inference?
+# A: Reduce memory and computation by disabling gradients.
+#
+# Q: Does model.eval() disable gradient tracking?
+# A: No.
+#
+# Q: Why not apply softmax before cross-entropy?
+# A: Cross-entropy expects raw logits and internally applies
+#    the required log-softmax operation.
+#
+# Q: What happens if test data is used to fit StandardScaler?
+# A: Data leakage.
+#
+# Q: Can multiple detections match the same ground-truth box?
+# A: Only one counts as a true positive in this evaluation.
+#
+# Q: What if predicted class is correct but IoU is below 0.5?
+# A: It does not count as a true positive in this evaluation.
+
+
+# ============================================================
+#                    END OF LAB 08 CHEAT SHEET
+# ============================================================
