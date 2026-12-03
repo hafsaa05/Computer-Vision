@@ -1,4 +1,15 @@
-# ----------------------------------------------- LAB 3 -------------------------------------------------------------------------
+pip install opencv-python numpy matplotlib scikit-image scipy PyWavelets Pillow
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+import scipy
+import pywt
+
+from scipy import ndimage
+from PIL import Image
+from skimage import feature, exposure
+from skimage.feature import hog, local_binary_pattern
+----------------------------------------------- LAB 3 -------------------------------------------------------------------------
 image = cv2.imread("blueprint.jpg")
 h, w = image.shape[:2]
 
@@ -37,6 +48,1836 @@ print("c:", M_fix[1, 0])
 print("d:", M_fix[1, 1])
 print("ty:", M_fix[1, 2])
 # ----------------------------------------------- END LAB 3 -------------------------------------------------------------------------
+
+# ------------------------------------------------ LAB 4 ------------------------------------------------------------------------------
+
+# ==========================================================
+# CV LAB 04 - COMPLETE PYTHON CHEAT SHEET
+# PART A: MANUAL - FEATURE EXTRACTION
+# PART B: TASKS - IMAGE SEGMENTATION
+# ==========================================================
+
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+
+from skimage import feature, exposure
+from skimage.feature import hog
+
+
+# ==========================================================
+# COMMON DISPLAY FUNCTION
+# Use this wherever multiple images need to be displayed.
+# ==========================================================
+
+def show_images(images, titles):
+
+    plt.figure(figsize=(4 * len(images), 4))
+
+    for i in range(len(images)):
+
+        plt.subplot(1, len(images), i + 1)
+
+        if images[i].ndim == 2:
+            plt.imshow(images[i], cmap="gray")
+        else:
+            # OpenCV BGR to Matplotlib RGB
+            plt.imshow(cv2.cvtColor(
+                images[i], cv2.COLOR_BGR2RGB
+            ))
+
+        plt.title(titles[i])
+        plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+# ==========================================================
+# PART A: LAB MANUAL CODES
+# ==========================================================
+
+# Feature extraction:
+# Extract useful information from raw images.
+# Reduces dimensionality and computational complexity.
+#
+# Local features:
+# Extracted from specific regions, corners or patches.
+# Used for matching and object detection.
+#
+# Global features:
+# Describe the entire image.
+# Examples: color and texture histograms.
+#
+# Histogram-based methods: statistical distributions.
+# Filter-based methods: edges, textures and patterns.
+# Deep learning features: learned automatically by CNNs.
+
+
+# ==========================================================
+# 1. HOG - HISTOGRAM OF ORIENTED GRADIENTS
+# ==========================================================
+
+# HOG describes object shape using gradient orientations.
+# Common application: pedestrian detection.
+#
+# Pipeline:
+# 1. Convert to grayscale.
+# 2. Calculate gradients.
+# 3. Divide image into small cells.
+# 4. Calculate orientation histogram for each cell.
+# 5. Group cells into blocks and normalize.
+# 6. Concatenate histograms into feature vector.
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+hog_features, hog_image = hog(
+    gray,
+    pixels_per_cell=(8, 8),
+    cells_per_block=(2, 2),
+    visualize=True
+)
+
+# Improve visualization of HOG image
+hog_image_rescaled = exposure.rescale_intensity(
+    hog_image, in_range=(0, 10)
+)
+
+print("HOG feature vector:", hog_features)
+print("Feature vector shape:", hog_features.shape)
+
+show_images(
+    [gray, hog_image_rescaled],
+    ["Original", "HOG Features"]
+)
+
+# REMEMBER:
+# pixels_per_cell=(8,8): each cell contains 64 pixels.
+# cells_per_block=(2,2): each block contains 4 cells.
+# visualize=True returns feature vector AND HOG image.
+# Default orientation bins = 9.
+# One block contains 2*2*9 = 36 histogram values.
+# Block normalization reduces illumination effects.
+# HOG feature length depends on image and cell dimensions.
+# HOG is particularly useful for shape information.
+
+
+# ==========================================================
+# 2. LBP - LOCAL BINARY PATTERNS
+# ==========================================================
+
+# LBP describes local texture by comparing each pixel
+# with its surrounding pixels.
+#
+# Neighbor >= center: assign 1
+# Neighbor < center: assign 0
+#
+# Combine binary values to obtain LBP pattern.
+# Histogram of patterns becomes texture feature vector.
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+radius = 1
+
+# Number of surrounding sampling points
+n_points = 8 * radius
+
+lbp_image = feature.local_binary_pattern(
+    gray,
+    n_points,
+    radius,
+    method="uniform"
+)
+
+# Calculate histogram of LBP patterns
+hist, _ = np.histogram(
+    lbp_image.ravel(),
+    bins=np.arange(0, n_points + 3),
+    range=(0, n_points + 2)
+)
+
+# Normalize histogram so values sum approximately to 1
+hist = hist.astype("float")
+
+hist /= hist.sum() + 1e-6
+
+print("LBP feature vector:", hist)
+
+show_images(
+    [gray, lbp_image],
+    ["Original", "LBP Image"]
+)
+
+plt.bar(range(len(hist)), hist)
+plt.xlabel("LBP Pattern")
+plt.ylabel("Frequency")
+plt.title("LBP Histogram")
+plt.show()
+
+# REMEMBER:
+# radius controls size of neighborhood.
+# n_points controls number of neighboring samples.
+# radius=1, n_points=8.
+# Uniform LBP produces P+2 histogram bins.
+# For P=8, histogram contains 10 values.
+# ravel() converts image into a 1D array.
+# 1e-6 prevents division by zero.
+# LBP is useful for texture and face recognition.
+
+
+# ==========================================================
+# 3. HISTOGRAM OF COLOR
+# ==========================================================
+
+# Manual explains this concept theoretically.
+# This is a short corresponding OpenCV reference.
+
+image = cv2.imread("image.jpg")
+
+# OpenCV channel order: B=0, G=1, R=2
+
+for channel, color in enumerate(["b", "g", "r"]):
+
+    hist = cv2.calcHist(
+        [image],       # Input image
+        [channel],     # Channel index
+        None,          # No mask
+        [256],         # Number of bins
+        [0, 256]       # Intensity range
+    )
+
+    plt.plot(hist, color=color)
+
+plt.title("Color Histogram")
+plt.xlabel("Intensity")
+plt.ylabel("Frequency")
+plt.show()
+
+# REMEMBER:
+# Color histogram describes distribution of colors.
+# Does not describe exact spatial location of pixels.
+# Can use RGB or HSV color space.
+# It is a global feature.
+
+
+# ==========================================================
+# 4. HED - HISTOGRAM OF EDGE DIRECTIONS
+# ==========================================================
+
+# HED captures distribution of edge orientations.
+#
+# Pipeline:
+# Grayscale, smoothing, edge detection,
+# gradient orientation, histogram binning.
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+# Optional Gaussian smoothing
+smoothed = cv2.GaussianBlur(gray, (5, 5), 0)
+
+# Detect edges
+edges = cv2.Canny(smoothed, 50, 150)
+
+# Calculate gradients
+gradient_x = cv2.Sobel(
+    smoothed, cv2.CV_64F, 1, 0, ksize=3
+)
+
+gradient_y = cv2.Sobel(
+    smoothed, cv2.CV_64F, 0, 1, ksize=3
+)
+
+# Gradient direction in radians
+orientation = np.arctan2(gradient_y, gradient_x)
+
+# Convert radians to degrees
+orientation = orientation * 180 / np.pi
+
+# Convert negative angles into range 0-360
+orientation = orientation % 360
+
+# Histogram containing only actual edge orientations
+hist, bin_edges = np.histogram(
+    orientation[edges > 0],
+    bins=8,
+    range=(0, 360)
+)
+
+plt.bar(
+    bin_edges[:-1], hist,
+    width=45, align="edge"
+)
+
+plt.xlabel("Edge Direction (Degrees)")
+plt.ylabel("Frequency")
+plt.title("Histogram of Edge Directions")
+plt.show()
+
+print("HED feature vector:", hist)
+
+# REMEMBER:
+# HED focuses on edge directions.
+# 360 degrees / 8 bins = 45 degrees per bin.
+# arctan2(Gy,Gx) calculates gradient direction.
+# edges > 0 selects detected edge pixels.
+#
+# Technical clarification:
+# Manual code calculates the orientation histogram
+# over the entire image. Selecting edges > 0 makes
+# the implementation consistent with HED's definition.
+
+
+# ==========================================================
+# 5. HIG - HISTOGRAM OF INTENSITY GRADIENTS
+# ==========================================================
+
+# HIG describes distribution of intensity gradients.
+# Useful for object recognition, texture analysis
+# and image classification.
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+# Horizontal and vertical gradients
+dx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+dy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+
+# Gradient magnitude = strength of intensity change
+magnitude = np.sqrt(dx**2 + dy**2)
+
+# Gradient orientation = direction of intensity change
+orientation = np.arctan2(dy, dx) * 180 / np.pi
+
+# Map orientation into unsigned range 0-180
+orientation = orientation % 180
+
+# Calculate orientation histogram
+histogram, bins = np.histogram(
+    orientation,
+    bins=9,
+    range=(0, 180)
+)
+
+# Normalize histogram
+histogram = histogram / max(histogram.sum(), 1)
+
+plt.bar(
+    bins[:-1],
+    histogram,
+    width=20,
+    align="edge"
+)
+
+plt.xlabel("Gradient Orientation")
+plt.ylabel("Frequency")
+plt.title("Histogram of Intensity Gradients")
+plt.show()
+
+print("HIG feature vector:", histogram)
+
+# REMEMBER:
+# Magnitude = sqrt(Gx^2 + Gy^2)
+# Orientation = atan2(Gy,Gx)
+# 180 degrees / 9 bins = 20 degrees per bin.
+# Histogram normalization reduces dependence on
+# total number of pixels.
+#
+# HOG: local cells and normalized blocks.
+# HED: orientations of detected edges.
+# HIG: distribution of intensity gradients.
+# LBP: binary comparison of neighboring pixels.
+
+
+# ==========================================================
+# 6. TEXTURE ENERGY AND CONTRAST HISTOGRAMS
+# ==========================================================
+
+# Texture energy measures uniformity/smoothness.
+# Manual defines energy using squared pixel values.
+#
+# Energy = sum(pixel_values^2)
+#
+# Texture contrast measures local intensity variation.
+# Contrast = standard deviation of neighborhood.
+#
+# High contrast = greater local variation.
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+# Convert before squaring to avoid uint8 overflow
+gray_float = gray.astype(np.float32)
+
+neighborhood_size = 3
+
+kernel = np.ones(
+    (neighborhood_size, neighborhood_size),
+    dtype=np.float32
+)
+
+# Local energy: sum of squared intensities
+energy = cv2.filter2D(
+    gray_float**2, -1, kernel
+)
+
+# Calculate local mean
+mean = cv2.blur(gray_float, (3, 3))
+
+# Calculate local mean of squared intensities
+mean_square = cv2.blur(gray_float**2, (3, 3))
+
+# Variance = E[X^2] - E[X]^2
+variance = mean_square - mean**2
+
+# Avoid tiny negative values from floating-point error
+contrast = np.sqrt(np.maximum(variance, 0))
+
+# Histograms of energy and contrast
+energy_hist, energy_bins = np.histogram(
+    energy.ravel(), bins=256
+)
+
+contrast_hist, contrast_bins = np.histogram(
+    contrast.ravel(), bins=256
+)
+
+# Normalize histograms
+energy_hist = energy_hist / max(energy_hist.sum(), 1)
+contrast_hist = contrast_hist / max(contrast_hist.sum(), 1)
+
+plt.figure(figsize=(12, 4))
+
+plt.subplot(1, 2, 1)
+plt.plot(energy_bins[:-1], energy_hist)
+plt.title("Texture Energy Histogram")
+
+plt.subplot(1, 2, 2)
+plt.plot(contrast_bins[:-1], contrast_hist)
+plt.title("Texture Contrast Histogram")
+
+plt.tight_layout()
+plt.show()
+
+# REMEMBER:
+# 3x3 neighborhood contains 9 pixels.
+# Uniform region has zero local standard deviation.
+# High contrast means large intensity variation.
+# Texture histograms can be used for classification,
+# segmentation and material recognition.
+#
+# TECHNICAL CORRECTION:
+# Manual code for contrast does not correctly calculate
+# local standard deviation. The above code implements
+# the actual mathematical definition.
+# Raw squared-intensity energy also depends on brightness;
+# high energy alone does not guarantee complex texture.
+
+
+# ==========================================================
+# 7. FILTERING AND CONVOLUTION
+# ==========================================================
+
+# Filtering applies a small matrix called a kernel.
+# Kernel slides over the image.
+# Multiply corresponding values and sum them.
+#
+# cv2.filter2D() technically performs correlation.
+# True convolution flips the kernel first.
+# For symmetric kernels both produce same result.
+
+image = cv2.imread("image.jpg")
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+
+# ----------------------------------------------------------
+# 7A. BOX BLUR / MEAN FILTER
+# ----------------------------------------------------------
+
+# All neighboring pixels receive equal weight.
+
+kernel = np.ones((3, 3), np.float32) / 9
+
+box_blur = cv2.filter2D(image, -1, kernel)
+
+# -1 means output has same depth as input.
+# Divide by 9 because 3x3 kernel contains 9 values.
+# Kernel sum = 1, preserves constant-region brightness.
+# Larger kernel produces stronger smoothing.
+
+
+# ----------------------------------------------------------
+# 7B. GAUSSIAN BLUR
+# ----------------------------------------------------------
+
+# Center pixels receive greater weight.
+
+gaussian_blur = cv2.GaussianBlur(
+    image,
+    (5, 5),     # Kernel size
+    0           # Sigma calculated automatically
+)
+
+# Kernel dimensions must be positive odd numbers.
+# Larger sigma/kernel generally means stronger smoothing.
+# Removes noise but can blur edges.
+
+
+# ----------------------------------------------------------
+# 7C. SOBEL EDGE FILTER
+# ----------------------------------------------------------
+
+sobel_x = cv2.Sobel(
+    gray, cv2.CV_64F, 1, 0, ksize=3
+)
+
+sobel_y = cv2.Sobel(
+    gray, cv2.CV_64F, 0, 1, ksize=3
+)
+
+# Sobel X detects vertical edges.
+# Sobel Y detects horizontal edges.
+# CV_64F preserves negative gradients.
+
+sobel_magnitude = np.sqrt(sobel_x**2 + sobel_y**2)
+
+sobel_display = cv2.convertScaleAbs(sobel_magnitude)
+
+
+# ----------------------------------------------------------
+# 7D. SCHARR EDGE FILTER
+# ----------------------------------------------------------
+
+scharr_x = cv2.Scharr(gray, cv2.CV_64F, 1, 0)
+scharr_y = cv2.Scharr(gray, cv2.CV_64F, 0, 1)
+
+# Scharr is another first-derivative gradient operator.
+# Uses a fixed 3x3 kernel.
+# More accurate rotational gradient approximation
+# than the standard 3x3 Sobel operator.
+
+
+# ----------------------------------------------------------
+# 7E. EMBOSSING
+# ----------------------------------------------------------
+
+# Produces a raised/3D-like appearance by emphasizing
+# differences between neighboring pixels.
+
+kernel = np.array([
+    [-2, -1, 0],
+    [-1,  1, 1],
+    [ 0,  1, 2]
+], dtype=np.float32)
+
+embossed = cv2.filter2D(image, -1, kernel)
+
+show_images(
+    [image, box_blur, gaussian_blur,
+     sobel_display, embossed],
+    ["Original", "Box Blur", "Gaussian",
+     "Sobel", "Embossed"]
+)
+
+
+# ==========================================================
+# 8. CONVOLUTION TYPES
+# ==========================================================
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+kernel = np.array([
+    [1, 0, -1],
+    [2, 0, -2],
+    [1, 0, -1]
+], dtype=np.float32)
+
+# Output size formula (each spatial dimension):
+#
+# output = floor((input - kernel + 2*padding)/stride) + 1
+#
+# Example:
+# Input = 5x5, kernel = 3x3
+# Valid, stride 1: output = 3x3
+# Same, stride 1: output = 5x5
+# Full, stride 1: output = 7x7
+# Valid, stride 2: output = 2x2
+
+
+# ----------------------------------------------------------
+# 8A. STANDARD FILTERING
+# ----------------------------------------------------------
+
+standard = cv2.filter2D(
+    gray, cv2.CV_32F, kernel
+)
+
+# OpenCV filter2D preserves input spatial dimensions.
+
+
+# ----------------------------------------------------------
+# 8B. VALID CONVOLUTION - NO PADDING
+# ----------------------------------------------------------
+
+# Keep only locations where entire kernel fits inside image.
+
+filtered = cv2.filter2D(
+    gray, cv2.CV_32F, kernel
+)
+
+# Remove one border pixel from each side for 3x3 kernel
+valid = filtered[1:-1, 1:-1]
+
+# Input (H,W) becomes (H-2,W-2).
+
+
+# ----------------------------------------------------------
+# 8C. SAME CONVOLUTION - ZERO PADDING
+# ----------------------------------------------------------
+
+same = cv2.filter2D(
+    gray,
+    cv2.CV_32F,
+    kernel,
+    borderType=cv2.BORDER_CONSTANT
+)
+
+# BORDER_CONSTANT uses zero-valued border here.
+# Input (H,W) remains (H,W).
+
+
+# ----------------------------------------------------------
+# 8D. VALID CONVOLUTION WITH STRIDE
+# ----------------------------------------------------------
+
+stride = 2
+
+# Take every second valid output location
+strided = valid[::stride, ::stride]
+
+print("Input shape:", gray.shape)
+print("Standard shape:", standard.shape)
+print("Valid shape:", valid.shape)
+print("Same shape:", same.shape)
+print("Strided shape:", strided.shape)
+
+# REMEMBER:
+# Valid: no padding, smaller output.
+# Same: padding maintains spatial dimensions at stride 1.
+# Stride: number of pixels kernel moves at each step.
+# Larger stride means smaller output.
+#
+# TECHNICAL ERRORS IN MANUAL:
+# 1. filter2D with BORDER_CONSTANT does not produce
+#    valid convolution automatically.
+# 2. filter2D has no 'strides' argument.
+# 3. BORDER_REFLECT is reflection padding, not zero padding.
+# 4. Mathematical full convolution produces a larger
+#    output, whereas ordinary filter2D preserves size.
+# Corrected valid and stride implementations shown above.
+
+
+# ==========================================================
+# 9. GRADIENT-BASED EDGE DETECTION
+# ==========================================================
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+# Calculate first derivatives
+gradient_x = cv2.Sobel(
+    gray, cv2.CV_64F, 1, 0, ksize=3
+)
+
+gradient_y = cv2.Sobel(
+    gray, cv2.CV_64F, 0, 1, ksize=3
+)
+
+# Calculate edge strength
+gradient_magnitude = np.sqrt(
+    gradient_x**2 + gradient_y**2
+)
+
+# Calculate edge direction
+gradient_direction = np.arctan2(
+    gradient_y, gradient_x
+)
+
+# Threshold magnitude to obtain binary edge map
+threshold = 50
+
+edges = (
+    gradient_magnitude > threshold
+).astype(np.uint8) * 255
+
+show_images(
+    [gray, edges],
+    ["Original", "Detected Edges"]
+)
+
+# Boolean condition returns True/False.
+# astype(uint8) converts True/False into 1/0.
+# Multiply by 255 to obtain white/black pixels.
+#
+# Higher threshold detects fewer weak edges.
+# Uniform intensity produces zero gradient.
+#
+# OTHER EDGE DETECTORS IN MANUAL:
+# Sobel: first derivative.
+# Scharr: first derivative.
+# Prewitt: 3x3 directional gradient kernels.
+# LoG: Gaussian smoothing followed by Laplacian.
+# Marr-Hildreth: detects LoG zero crossings.
+# Sobel-Feldman: Sobel operator, directional gradients.
+# CNN: learns complex edge patterns from data.
+
+
+# ==========================================================
+# 10. CANNY EDGE DETECTION
+# ==========================================================
+
+gray = cv2.imread("image.jpg", cv2.IMREAD_GRAYSCALE)
+
+edges = cv2.Canny(
+    gray,
+    threshold1=100,    # Low threshold
+    threshold2=200     # High threshold
+)
+
+show_images(
+    [gray, edges],
+    ["Original", "Canny Edges"]
+)
+
+# CANNY PIPELINE:
+# 1. Gaussian smoothing: reduce noise.
+# 2. Gradient calculation: magnitude and direction.
+# 3. Non-maximum suppression: thin edges.
+# 4. Double threshold and hysteresis:
+#    Strong edges retained.
+#    Weak edges retained if connected to strong edges.
+#    Isolated weak edges rejected.
+#
+# Output: binary image, shape (H,W), dtype uint8.
+# Pixel values: 0 or 255.
+#
+# Higher thresholds may miss genuine edges.
+# Lower thresholds may retain unwanted edges.
+# Canny was developed by John F. Canny in 1986.
+
+
+# ==========================================================
+# PART B: LAB TASKS 1-10
+# ==========================================================
+
+
+# ==========================================================
+# TASK 1: GLOBAL VS ADAPTIVE THRESHOLDING
+#
+# Compare three global thresholds with adaptive threshold
+# on an image having uneven illumination.
+# ==========================================================
+
+img = cv2.imread("sudoku.png", cv2.IMREAD_GRAYSCALE)
+
+# Global: same threshold for entire image
+_, g1 = cv2.threshold(img, 80, 255, cv2.THRESH_BINARY)
+
+_, g2 = cv2.threshold(img, 127, 255, cv2.THRESH_BINARY)
+
+_, g3 = cv2.threshold(img, 180, 255, cv2.THRESH_BINARY)
+
+# Adaptive: different threshold for each local neighborhood
+adaptive = cv2.adaptiveThreshold(
+    img,
+    255,                              # Maximum output
+    cv2.ADAPTIVE_THRESH_GAUSSIAN_C,     # Local weighted mean
+    cv2.THRESH_BINARY,                 # Threshold type
+    11,                               # Neighborhood size
+    2                                 # Constant C
+)
+
+show_images(
+    [img, g1, g2, g3, adaptive],
+    ["Original", "T=80", "T=127", "T=180", "Adaptive"]
+)
+
+# REMEMBER:
+# THRESH_BINARY:
+# pixel > T: 255
+# pixel <= T: 0
+#
+# THRESH_BINARY_INV reverses the output.
+#
+# threshold() returns TWO values:
+# ret = threshold used
+# output = thresholded image
+#
+# adaptiveThreshold() returns ONE image.
+#
+# Global threshold works well with uniform lighting.
+# Adaptive works better with uneven lighting.
+# Increasing global threshold produces fewer white pixels.
+
+
+# ==========================================================
+# TASK 2: ADAPTIVE THRESHOLD PARAMETER EXPERIMENT
+#
+# Compare blockSize values and C values.
+# Change one parameter at a time.
+# ==========================================================
+
+img = cv2.imread("sudoku.png", cv2.IMREAD_GRAYSCALE)
+
+results = []
+titles = []
+
+# Experiment 1: change blockSize, keep C=2
+
+for b in [5, 15, 31]:
+
+    out = cv2.adaptiveThreshold(
+        img,
+        255,
+        cv2.ADAPTIVE_THRESH_MEAN_C,
+        cv2.THRESH_BINARY,
+        b,
+        2
+    )
+
+    results.append(out)
+    titles.append("Mean, block=" + str(b))
+
+show_images(results, titles)
+
+
+# Experiment 2: change C, keep blockSize=15
+
+results = []
+titles = []
+
+for c in [2, 5, 10]:
+
+    out = cv2.adaptiveThreshold(
+        img,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY,
+        15,
+        c
+    )
+
+    results.append(out)
+    titles.append("Gaussian, C=" + str(c))
+
+show_images(results, titles)
+
+# REMEMBER:
+# Local threshold = local mean - C.
+#
+# MEAN_C: ordinary neighborhood average.
+# GAUSSIAN_C: weighted neighborhood average.
+# Nearby pixels receive higher weights.
+#
+# blockSize must be odd and greater than 1.
+# Small block: responds to small local changes/noise.
+# Large block: considers broader neighborhood.
+#
+# Increasing C lowers the local threshold.
+# With THRESH_BINARY, larger C gives more white pixels.
+# With THRESH_BINARY_INV, larger C gives fewer white pixels.
+#
+# Input must be single-channel uint8 image.
+
+
+# ==========================================================
+# TASK 3: OTSU THRESHOLDING
+#
+# Automatically calculate threshold.
+# Change image contrast and observe new threshold.
+# ==========================================================
+
+img = cv2.imread(
+    "water_coins.jpg", cv2.IMREAD_GRAYSCALE
+)
+
+# Otsu automatically selects threshold
+t1, otsu1 = cv2.threshold(
+    img,
+    0,              # Placeholder threshold
+    255,
+    cv2.THRESH_BINARY + cv2.THRESH_OTSU
+)
+
+print("Otsu threshold:", t1)
+
+# Modify contrast and brightness
+changed = cv2.convertScaleAbs(
+    img,
+    alpha=1.5,      # Contrast multiplier
+    beta=20         # Brightness offset
+)
+
+# Apply Otsu again
+t2, otsu2 = cv2.threshold(
+    changed,
+    0,
+    255,
+    cv2.THRESH_BINARY + cv2.THRESH_OTSU
+)
+
+print("New Otsu threshold:", t2)
+
+show_images(
+    [img, otsu1, changed, otsu2],
+    ["Original", "Otsu", "Changed", "New Otsu"]
+)
+
+# Compare histograms and selected thresholds
+plt.figure(figsize=(12, 4))
+
+plt.subplot(1, 2, 1)
+plt.hist(img.ravel(), 256, [0, 256])
+plt.axvline(t1, color="red")
+plt.title("Original Histogram")
+
+plt.subplot(1, 2, 2)
+plt.hist(changed.ravel(), 256, [0, 256])
+plt.axvline(t2, color="red")
+plt.title("Changed Histogram")
+
+plt.tight_layout()
+plt.show()
+
+# REMEMBER:
+# Otsu is automatic GLOBAL thresholding.
+# Maximizes between-class variance.
+# Equivalent to minimizing within-class variance.
+# Works best with two distinguishable intensity groups
+# (bimodal histogram).
+#
+# The threshold argument 0 is ignored when OTSU is used.
+# Returned t1/t2 is the automatically chosen threshold.
+#
+# convertScaleAbs:
+# output = saturate_uint8(abs(alpha*pixel + beta))
+#
+# alpha changes contrast.
+# beta changes brightness.
+# Changing histogram may change Otsu threshold.
+# Otsu may perform poorly with uneven illumination.
+
+
+# ==========================================================
+# TASK 4: HSV COLOR SEGMENTATION
+#
+# Extract red objects using restrictive and wider ranges.
+# ==========================================================
+
+img = cv2.imread("smarties.png")
+
+# Convert BGR into HSV
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+# HSV:
+# H = Hue (color), range 0-179 in OpenCV uint8.
+# S = Saturation, range 0-255.
+# V = Value (brightness), range 0-255.
+
+# Mask 1: restrictive range
+tight_low = np.array([0, 200, 200])
+tight_high = np.array([5, 255, 255])
+
+mask_tight = cv2.inRange(
+    hsv, tight_low, tight_high
+)
+
+# Mask 2: wider range
+wide_low = np.array([0, 100, 80])
+wide_high = np.array([10, 255, 255])
+
+mask_wide = cv2.inRange(
+    hsv, wide_low, wide_high
+)
+
+# Keep original colors only where mask is white
+extracted = cv2.bitwise_and(
+    img, img, mask=mask_wide
+)
+
+show_images(
+    [img, mask_tight, mask_wide, extracted],
+    ["Original", "Tight Mask", "Wide Mask", "Extracted Red"]
+)
+
+# REMEMBER:
+# inRange() returns binary mask of shape (H,W).
+# All channels must fall within specified bounds.
+# Matching pixels = 255.
+# Nonmatching pixels = 0.
+#
+# bitwise_and() preserves original color where mask != 0.
+# HSV separates color from brightness.
+# Wider range captures more shades but may add false pixels.
+# Restrictive range may miss genuine object pixels.
+#
+# Red hue wraps around both ends of HSV hue range.
+# This task only uses the lower red hue interval,
+# as in the original notebook.
+
+
+# ==========================================================
+# TASK 5: CANNY THRESHOLD EXPERIMENT
+#
+# Keep low threshold fixed, increase high threshold.
+# ==========================================================
+
+img = cv2.imread(
+    "smarties.png", cv2.IMREAD_GRAYSCALE
+)
+
+# Remove noise before detecting edges
+blur = cv2.GaussianBlur(img, (5, 5), 0)
+
+e1 = cv2.Canny(blur, 50, 100)
+e2 = cv2.Canny(blur, 50, 150)
+e3 = cv2.Canny(blur, 50, 250)
+
+show_images(
+    [img, e1, e2, e3],
+    ["Original", "50/100", "50/150", "50/250"]
+)
+
+# REMEMBER:
+# Low threshold stays fixed at 50.
+# High threshold increases: 100,150,250.
+# Higher high threshold means fewer strong edge seeds.
+# Some weak edges may disappear because they are
+# no longer connected to strong edges.
+#
+# Canny detects boundaries, not filled object regions.
+
+
+# ==========================================================
+# TASK 6: REGION GROWING
+#
+# Segment brain image using seed points and
+# different intensity similarity thresholds.
+# ==========================================================
+
+def region_grow(img, seed, threshold):
+
+    h, w = img.shape
+
+    # Initially every pixel is unselected
+    mask = np.zeros((h, w), np.uint8)
+
+    # Seed coordinates are (x,y)
+    # Array indexing is [y,x]
+    seed_value = int(img[seed[1], seed[0]])
+
+    # Stack stores pixels that need to be processed
+    stack = [seed]
+
+    # Include seed in segmented region
+    mask[seed[1], seed[0]] = 255
+
+    while stack:
+
+        # Remove last added pixel
+        x, y = stack.pop()
+
+        # Four-connected neighbors:
+        # left, right, up, down
+        for dx, dy in [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1)
+        ]:
+
+            nx = x + dx
+            ny = y + dy
+
+            # Check image boundaries and unvisited pixel
+            if (
+                0 <= nx < w and
+                0 <= ny < h and
+                mask[ny, nx] == 0
+            ):
+
+                # Compare neighbor with ORIGINAL seed value
+                difference = abs(
+                    int(img[ny, nx]) - seed_value
+                )
+
+                # Include pixel if sufficiently similar
+                if difference <= threshold:
+
+                    mask[ny, nx] = 255
+
+                    # Continue growing from this pixel
+                    stack.append((nx, ny))
+
+    return mask
+
+
+img = cv2.imread("brain.jpg", cv2.IMREAD_GRAYSCALE)
+
+h, w = img.shape
+
+# Two different starting positions
+seed_a = (w // 2, h // 2)
+seed_b = (w // 3, h // 3)
+
+# Same seed, different thresholds
+r1 = region_grow(img, seed_a, 10)
+r2 = region_grow(img, seed_a, 25)
+r3 = region_grow(img, seed_a, 40)
+
+# Different seed, same threshold
+r4 = region_grow(img, seed_b, 25)
+
+show_images(
+    [img, r1, r2, r3, r4],
+    ["Original", "A,T=10", "A,T=25", "A,T=40", "B,T=25"]
+)
+
+# REMEMBER:
+# Region growing is region-based segmentation.
+# Starts from a seed and grows into similar neighbors.
+#
+# Condition:
+# abs(neighbor_intensity - seed_intensity) <= threshold
+#
+# Small threshold: smaller, restrictive region.
+# Large threshold: larger region, possible leakage.
+# Different seeds may produce different regions.
+#
+# Output is a connected region.
+# Four-connectivity excludes diagonal neighbors.
+# Stack.pop() gives depth-first traversal.
+#
+# Mark pixel before adding to stack to prevent
+# repeated processing.
+#
+# Convert uint8 to int before subtraction.
+# Otherwise unsigned subtraction may overflow.
+#
+# Global threshold checks pixels independently.
+# Region growing also requires spatial connectivity.
+
+
+# ==========================================================
+# TASK 7: WATERSHED SEGMENTATION
+#
+# Separate touching coins using marker-based watershed.
+# ==========================================================
+
+img = cv2.imread("water_coins.jpg")
+
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+# STEP 1: Inverse Otsu thresholding
+# Make objects white and background black
+_, thresh = cv2.threshold(
+    gray,
+    0,
+    255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+# STEP 2: Remove small noise using opening
+kernel = np.ones((3, 3), np.uint8)
+
+opening = cv2.morphologyEx(
+    thresh,
+    cv2.MORPH_OPEN,
+    kernel,
+    iterations=2
+)
+
+# Opening = erosion followed by dilation.
+
+# STEP 3: Dilate to obtain expanded foreground region
+sure_bg = cv2.dilate(
+    opening, kernel, iterations=3
+)
+
+# Area outside sure_bg is definite background.
+# White area includes objects and uncertain boundaries.
+
+# STEP 4: Distance transform
+dist = cv2.distanceTransform(
+    opening,
+    cv2.DIST_L2,     # Euclidean distance
+    5                # Mask size
+)
+
+# Distance transform calculates distance of every
+# foreground pixel from nearest zero/background pixel.
+# Object centers usually have larger distance values.
+
+# STEP 5: Obtain sure foreground (object centers)
+_, sure_fg = cv2.threshold(
+    dist,
+    0.7 * dist.max(),
+    255,
+    0               # THRESH_BINARY
+)
+
+# Distance transform output is float32.
+# connectedComponents requires an 8-bit image.
+sure_fg = np.uint8(sure_fg)
+
+# STEP 6: Unknown region
+unknown = cv2.subtract(sure_bg, sure_fg)
+
+# STEP 7: Assign different labels to foreground blobs
+count, markers = cv2.connectedComponents(sure_fg)
+
+# Original connectedComponents labels:
+# Background = 0
+# Objects = 1,2,3,...
+
+# Shift labels so background becomes 1
+markers = markers + 1
+
+# Watershed requires unknown pixels to have label 0
+markers[unknown == 255] = 0
+
+print("Initial object markers:", count - 1)
+
+# STEP 8: Apply watershed
+markers = cv2.watershed(img, markers)
+
+# Watershed assigns -1 to region boundaries.
+
+# STEP 9: Draw red boundaries
+result = img.copy()
+
+result[markers == -1] = [0, 0, 255]
+
+show_images(
+    [img, thresh, opening],
+    ["Original", "Threshold", "Opening"]
+)
+
+show_images(
+    [sure_bg, dist, sure_fg, unknown],
+    ["Sure BG", "Distance", "Sure FG", "Unknown"]
+)
+
+show_images(
+    [img, result],
+    ["Original", "Watershed"]
+)
+
+# REMEMBER:
+# Watershed treats image as a topographic surface.
+# Regions expand from markers.
+# Boundaries form where expanding regions meet.
+# Particularly useful for touching objects.
+#
+# Pipeline:
+# Grayscale
+# Inverse Otsu
+# Opening
+# Dilation
+# Distance transform
+# Sure foreground
+# Unknown region
+# Connected components
+# Marker adjustment
+# Watershed
+#
+# connectedComponents returns:
+# count = number of labels INCLUDING background.
+# markers = label image, usually int32.
+#
+# count - 1 = number of foreground components.
+# This is initial marker count, not guaranteed coin count.
+#
+# Watershed input image: 3-channel uint8.
+# Marker image: single-channel int32.
+#
+# Marker values before watershed:
+# 0 = unknown.
+# 1 = background.
+# 2,3,... = object labels.
+#
+# After watershed:
+# -1 = boundary.
+#
+# [0,0,255] is RED in OpenCV BGR.
+
+
+# ==========================================================
+# TASK 8: WATERSHED DISTANCE THRESHOLD EXPERIMENT
+#
+# Compare 0.3, 0.5, 0.7 and 0.9 distance multipliers.
+# ==========================================================
+
+img = cv2.imread("water_coins.jpg")
+
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+_, thresh = cv2.threshold(
+    gray, 0, 255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+kernel = np.ones((3, 3), np.uint8)
+
+opening = cv2.morphologyEx(
+    thresh, cv2.MORPH_OPEN,
+    kernel, iterations=2
+)
+
+sure_bg = cv2.dilate(
+    opening, kernel, iterations=3
+)
+
+dist = cv2.distanceTransform(
+    opening, cv2.DIST_L2, 5
+)
+
+results = []
+titles = []
+
+# Keep preprocessing fixed and change only multiplier
+
+for v in [0.3, 0.5, 0.7, 0.9]:
+
+    # Extract sure foreground
+    _, sure_fg = cv2.threshold(
+        dist, v * dist.max(), 255, 0
+    )
+
+    sure_fg = np.uint8(sure_fg)
+
+    # Calculate unknown region
+    unknown = cv2.subtract(sure_bg, sure_fg)
+
+    # Label foreground markers
+    count, markers = cv2.connectedComponents(sure_fg)
+
+    markers = markers + 1
+    markers[unknown == 255] = 0
+
+    found = count - 1
+
+    # Apply watershed
+    markers = cv2.watershed(img, markers)
+
+    # Count actual object labels (exclude -1,0,1)
+    regions = np.count_nonzero(
+        np.unique(markers) > 1
+    )
+
+    # Draw red boundaries
+    out = img.copy()
+    out[markers == -1] = [0, 0, 255]
+
+    results.append(out)
+
+    titles.append(
+        "T=" + str(v) + " | Markers=" + str(found)
+    )
+
+    print(
+        "Threshold:", v,
+        "| Foreground markers:", found,
+        "| Separated regions:", regions
+    )
+
+show_images(results, titles)
+
+# REMEMBER:
+# 0.7 * dist.max() means keep pixels whose distance
+# exceeds 70% of maximum distance in the image.
+#
+# Lower multiplier:
+# Larger sure-foreground regions.
+# Touching objects may share one marker.
+# Possible under-segmentation.
+#
+# Higher multiplier:
+# Smaller sure-foreground regions.
+# May separate touching markers.
+# Very high value may remove markers of small objects.
+#
+# Increasing multiplier does NOT guarantee
+# increasing number of detected objects.
+#
+# Under-segmentation:
+# Multiple objects merged into one region.
+#
+# Over-segmentation:
+# One object divided into multiple regions.
+#
+# np.unique(markers) returns distinct region labels.
+# Counting labels >1 is safer than subtracting 2
+# from the total number of unique labels.
+
+
+# ==========================================================
+# TASK 9: K-MEANS IMAGE SEGMENTATION
+#
+# Segment color image using K=2,4,6.
+# ==========================================================
+
+img = cv2.imread("dog.jpeg")
+
+# Original image shape: (H,W,3)
+
+# Convert image into list of pixels
+pixels = img.reshape((-1, 3))
+
+# New shape: (H*W,3)
+# Every row represents one BGR pixel.
+
+# OpenCV kmeans requires float32
+pixels = np.float32(pixels)
+
+# Stopping criteria
+criteria = (
+    cv2.TERM_CRITERIA_EPS +
+    cv2.TERM_CRITERIA_MAX_ITER,
+    10,             # Maximum iterations
+    1.0             # Accuracy/convergence tolerance
+)
+
+results = [img]
+titles = ["Original"]
+
+for k in [2, 4, 6]:
+
+    compactness, labels, centers = cv2.kmeans(
+        pixels,
+        k,                          # Number of clusters
+        None,                       # Initial labels
+        criteria,
+        10,                         # Number of attempts
+        cv2.KMEANS_RANDOM_CENTERS
+    )
+
+    # centers shape: (K,3)
+    # labels shape: (H*W,1)
+
+    # Convert cluster colors into uint8
+    centers = np.uint8(centers)
+
+    # Replace each pixel with its cluster center
+    segmented = centers[labels.flatten()]
+
+    # Restore original image dimensions
+    segmented = segmented.reshape(img.shape)
+
+    results.append(segmented)
+    titles.append("K=" + str(k))
+
+    print("K:", k)
+    print("Cluster colors (BGR):", centers)
+    print("Compactness:", compactness)
+
+show_images(results, titles)
+
+# REMEMBER:
+# K-means is unsupervised clustering.
+# Groups pixels with similar color values.
+#
+# Steps:
+# 1. Initialize K cluster centers.
+# 2. Assign each pixel to nearest center.
+# 3. Recalculate cluster centers.
+# 4. Repeat until stopping condition.
+#
+# K=2: two representative colors.
+# K=4: four representative colors.
+# K=6: six representative colors.
+#
+# Smaller K: simpler segmentation, less detail.
+# Larger K: more detail, more color clusters.
+#
+# K-means minimizes within-cluster squared distance.
+#
+# Return values:
+# compactness = sum of squared distances to centers.
+# labels = cluster assigned to every pixel.
+# centers = representative cluster colors.
+#
+# attempts=10 is NOT maximum iterations.
+# Attempts means algorithm is run 10 times
+# with different initializations.
+#
+# Maximum iterations is specified inside criteria.
+#
+# K-means groups colors, not necessarily objects.
+# Spatially disconnected pixels can belong to same cluster.
+# Random initialization may change results between runs.
+
+
+# ==========================================================
+# TASK 10: COMPARE THREE SEGMENTATION METHODS
+#
+# Compare Otsu, HSV color segmentation and K-means
+# on the same complex color image.
+# ==========================================================
+
+img = cv2.imread("smarties.png")
+
+# ----------------------------------------------------------
+# METHOD 1: OTSU
+# ----------------------------------------------------------
+
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+_, m1 = cv2.threshold(
+    gray,
+    0,
+    255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+# Intensity-based segmentation.
+# Automatically separates intensity groups.
+# Cannot distinguish objects with similar grayscale values.
+
+
+# ----------------------------------------------------------
+# METHOD 2: HSV COLOR THRESHOLDING
+# ----------------------------------------------------------
+
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+lower = np.array([0, 100, 80])
+upper = np.array([10, 255, 255])
+
+m2 = cv2.inRange(hsv, lower, upper)
+
+# Selects red pixels within specified range.
+# Useful when target color is known.
+# Requires appropriate color bounds.
+
+
+# ----------------------------------------------------------
+# METHOD 3: K-MEANS
+# ----------------------------------------------------------
+
+pixels = np.float32(img.reshape((-1, 3)))
+
+criteria = (
+    cv2.TERM_CRITERIA_EPS +
+    cv2.TERM_CRITERIA_MAX_ITER,
+    10,
+    1.0
+)
+
+_, labels, centers = cv2.kmeans(
+    pixels,
+    4,              # K=4
+    None,
+    criteria,
+    10,
+    cv2.KMEANS_RANDOM_CENTERS
+)
+
+centers = np.uint8(centers)
+
+m3 = centers[labels.flatten()].reshape(img.shape)
+
+# Groups multiple similar colors automatically.
+# Does not require predefined HSV bounds.
+
+show_images(
+    [img, m1, m2, m3],
+    ["Original", "Otsu", "HSV Red", "K-means K=4"]
+)
+
+# REMEMBER:
+# Otsu:
+# Based on intensity histogram.
+# Automatic global threshold.
+# Binary output.
+#
+# HSV:
+# Based on predefined color range.
+# Binary output.
+# Best when target color is known.
+#
+# K-means:
+# Based on clustering pixel colors.
+# Requires K.
+# Produces multiple color regions.
+# Output shape same as original color image.
+
+
+# ==========================================================
+# LAST-MINUTE SCENARIO-BASED MCQ REVISION
+# ==========================================================
+
+# Detect pedestrian shape:
+# HOG.
+#
+# Analyze local texture or facial texture:
+# LBP.
+#
+# Analyze overall color distribution:
+# Color histogram.
+#
+# Analyze edge directions:
+# HED.
+#
+# Analyze intensity gradient distribution:
+# HIG.
+#
+# Measure local texture variation:
+# Texture contrast.
+#
+# Reduce image noise:
+# Gaussian or box blur.
+#
+# Detect vertical edges:
+# Sobel X.
+#
+# Detect horizontal edges:
+# Sobel Y.
+#
+# Detect thin and continuous edges:
+# Canny.
+#
+# Remove small unwanted binary blobs:
+# Morphological opening.
+#
+# Segment image with uniform lighting:
+# Global threshold.
+#
+# Segment image with uneven lighting:
+# Adaptive threshold.
+#
+# Automatically select intensity threshold:
+# Otsu.
+#
+# Extract objects of known color:
+# HSV segmentation.
+#
+# Segment connected region from starting pixel:
+# Region growing.
+#
+# Separate touching objects:
+# Watershed.
+#
+# Group pixels into multiple color categories:
+# K-means.
+#
+# Calculate distance from foreground pixel to background:
+# Distance transform.
+#
+# Assign unique integer labels to connected regions:
+# connectedComponents.
+
+
+# ==========================================================
+# IMPORTANT FUNCTIONS AND RETURN VALUES
+# ==========================================================
+
+# cv2.threshold():
+# Returns threshold value and binary image.
+
+# cv2.adaptiveThreshold():
+# Returns binary image only.
+
+# cv2.inRange():
+# Returns binary mask.
+
+# cv2.bitwise_and():
+# Extracts masked image regions.
+
+# cv2.GaussianBlur():
+# Returns smoothed image.
+
+# cv2.Sobel():
+# Returns directional gradient response.
+
+# cv2.Scharr():
+# Returns directional gradient response.
+
+# cv2.Canny():
+# Returns binary edge map.
+
+# cv2.filter2D():
+# Applies kernel, preserves spatial dimensions.
+
+# cv2.distanceTransform():
+# Returns distance map, normally float32.
+
+# cv2.connectedComponents():
+# Returns label count and label image.
+
+# cv2.watershed():
+# Returns modified int32 marker image.
+
+# cv2.kmeans():
+# Returns compactness, labels and centers.
+
+# cv2.morphologyEx():
+# Performs morphological operation.
+
+# cv2.dilate():
+# Expands white foreground regions.
+
+# np.histogram():
+# Returns histogram counts and bin boundaries.
+
+# np.arctan2(dy,dx):
+# Returns gradient angle in radians.
+
+# np.ravel(), flatten():
+# Convert arrays into 1D arrays.
+
+# np.reshape():
+# Changes array dimensions without changing element count.
+
+# np.unique():
+# Returns distinct array values.
+
+# np.zeros():
+# Creates array filled with zeros.
+
+# np.ones():
+# Creates array filled with ones.
+
+
+# ==========================================================
+# IMPORTANT ARRAY SHAPES AND DATA TYPES
+# ==========================================================
+
+# Grayscale image:
+# (H,W), uint8.
+
+# Color image:
+# (H,W,3), uint8.
+
+# Binary mask:
+# (H,W), uint8, usually 0 or 255.
+
+# Sobel with CV_64F:
+# (H,W), float64.
+
+# Distance transform:
+# (H,W), normally float32.
+
+# Watershed markers:
+# (H,W), int32.
+
+# K-means input:
+# (H*W,3), float32.
+
+# K-means labels:
+# (H*W,1), int32.
+
+# K-means centers:
+# (K,3), float32 before conversion.
+
+# LBP uniform histogram:
+# P+2 bins.
+
+# HOG feature vector:
+# Length depends on image, cells and blocks.
+
+
+# ==========================================================
+# ALL IMPORTANT TASK PARAMETERS
+# ==========================================================
+
+# TASK 1:
+# Global thresholds = 80,127,180.
+# Adaptive Gaussian, blockSize=11, C=2.
+
+# TASK 2:
+# Mean blockSize = 5,15,31.
+# Fixed C=2.
+# Gaussian C = 2,5,10.
+# Fixed blockSize=15.
+
+# TASK 3:
+# Otsu automatic threshold.
+# Contrast alpha=1.5.
+# Brightness beta=20.
+
+# TASK 4:
+# Tight HSV = [0,200,200] to [5,255,255].
+# Wide HSV = [0,100,80] to [10,255,255].
+
+# TASK 5:
+# Gaussian kernel=(5,5), sigma=0.
+# Canny pairs = (50,100), (50,150), (50,250).
+
+# TASK 6:
+# Four-connected region growing.
+# Seed A = (w//2,h//2).
+# Seed B = (w//3,h//3).
+# Thresholds = 10,25,40.
+
+# TASK 7:
+# Inverse Otsu.
+# Kernel=3x3.
+# Opening iterations=2.
+# Dilation iterations=3.
+# Distance type=DIST_L2.
+# Distance mask size=5.
+# Foreground multiplier=0.7.
+
+# TASK 8:
+# Distance multipliers = 0.3,0.5,0.7,0.9.
+
+# TASK 9:
+# K=2,4,6.
+# Maximum iterations=10.
+# Epsilon=1.0.
+# Attempts=10.
+# Random centers.
+
+# TASK 10:
+# Inverse Otsu.
+# HSV red range.
+# K-means K=4.
+
+
+# ==========================================================
+# COMMON CODING MISTAKES - DON'T DO THESE
+# ==========================================================
+
+# 1. Do not use even adaptive blockSize.
+# 2. Do not pass color image into adaptiveThreshold.
+# 3. Do not forget THRESH_OTSU flag for automatic threshold.
+# 4. Do not confuse threshold() and adaptiveThreshold()
+#    return values.
+# 5. Do not use uint8 directly for negative subtraction
+#    or squaring large pixel values.
+# 6. Do not swap image[y,x] with image[x,y].
+# 7. Do not confuse HSV hue range with RGB range.
+# 8. Do not forget uint8 conversion before
+#    connectedComponents(sure_fg).
+# 9. Do not forget markers+1 before watershed.
+# 10. Do not forget unknown pixels must have label 0.
+# 11. Do not convert watershed markers to uint8.
+#     Negative boundary label -1 must be preserved.
+# 12. Do not pass uint8 pixels directly into cv2.kmeans.
+# 13. Do not forget to flatten cluster labels.
+# 14. Do not forget to restore original image shape.
+# 15. Do not confuse K-means attempts with iterations.
+# 16. Do not display BGR directly using Matplotlib.
+# 17. Do not pass strides argument into cv2.filter2D.
+# 18. Do not assume BORDER_CONSTANT produces valid output.
+# 19. Always check if cv2.imread() returned None
+#     when an image-loading error occurs.
+#
+# Required libraries:
+# pip install opencv-python numpy matplotlib scikit-image
+
+# ==========================================================
+# END OF CV LAB 04 CHEAT SHEET
+# ==========================================================
+
+# ------------------------------------------------ END LAB 4 ----------------------------------------------------------------------------
 
 # ------------------------------------------------ LAB 5 ----------------------------------------------------------------------------
 
@@ -862,6 +2703,2585 @@ m3 = cv2.cvtColor(m3, cv2.COLOR_BGR2RGB)
 # ==========================================================
 
 # ----------------------------------------------- END LAB 5 -------------------------------------------------------------------------
+
+# ----------------------------------------------- LAB 6 -------------------------------------------------------------------------
+
+# ==========================================================
+# CV LAB 06: COMPLETE CODING CHEAT SHEET
+# Wavelets, Sobel, Canny, LoG, Hough Transform and SIFT
+# Manual Codes + Lab Tasks 1-8
+# ==========================================================
+
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+import pywt
+
+
+# ==========================================================
+# MANUAL CODE 1: SOBEL EDGE DETECTION
+# ==========================================================
+
+image = cv2.imread("image.jpeg")
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# Horizontal intensity change: detects vertical edges
+sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+
+# Vertical intensity change: detects horizontal edges
+sobel_y = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+
+# Combine both gradients to calculate total edge strength
+magnitude = np.sqrt(sobel_x**2 + sobel_y**2)
+
+# Restrict values to 0-255 and convert to uint8
+magnitude = np.uint8(np.clip(magnitude, 0, 255))
+
+# REMEMBER:
+# CV_64F preserves negative gradient values.
+# 1,0 = first derivative in X direction.
+# 0,1 = first derivative in Y direction.
+# ksize=3 means 3x3 kernel.
+# Uniform intensity region produces zero gradient.
+# Gradient magnitude represents edge strength.
+
+
+# ==========================================================
+# MANUAL CODE 2: CANNY EDGE DETECTION
+# ==========================================================
+
+image = cv2.imread("image.jpg")
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# Remove noise using 5x5 Gaussian kernel, sigma=1.4
+blurred = cv2.GaussianBlur(gray, (5, 5), 1.4)
+
+# Lower threshold=50, upper threshold=150
+edges = cv2.Canny(blurred, 50, 150)
+
+# REMEMBER:
+# Canny pipeline:
+# 1. Gaussian smoothing
+# 2. Gradient calculation
+# 3. Non-maximum suppression (thin edges)
+# 4. Hysteresis thresholding (connect valid weak edges)
+#
+# Above high threshold = strong edge.
+# Between thresholds = weak edge.
+# Below low threshold = rejected.
+# Weak edges connected to strong edges are retained.
+# Output: binary edge map of shape (H,W).
+
+
+# ==========================================================
+# MANUAL CODE 3: LAPLACIAN OF GAUSSIAN (LoG)
+# ==========================================================
+
+image = cv2.imread("image.jpg")
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# Step 1: Gaussian smoothing
+blurred = cv2.GaussianBlur(gray, (5, 5), 1.4)
+
+# Step 2: Calculate second derivative
+laplacian = cv2.Laplacian(blurred, cv2.CV_64F)
+
+# Take absolute values and convert to uint8
+laplacian_abs = cv2.convertScaleAbs(laplacian)
+
+# REMEMBER:
+# Sobel and Canny use first derivatives.
+# Laplacian uses second derivative.
+# LoG theoretically detects edges through zero crossings.
+# Manual code displays absolute Laplacian response,
+# not explicit zero-crossing detection.
+
+
+# ==========================================================
+# MANUAL CODE 4: SIFT FEATURE EXTRACTION
+# ==========================================================
+
+image = cv2.imread("image.jpg")
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# Create SIFT detector
+sift = cv2.SIFT_create()
+
+# Detect keypoints and calculate descriptors
+# None means no mask (process entire image)
+keypoints, descriptors = sift.detectAndCompute(gray, None)
+
+# Draw keypoints with their size and orientation
+image_keypoints = cv2.drawKeypoints(
+    image_rgb, keypoints, None,
+    flags=cv2.DRAW_MATCHES_FLAGS_DRAW_RICH_KEYPOINTS
+)
+
+print("Number of keypoints:", len(keypoints))
+
+if descriptors is not None:
+    print("Descriptor shape:", descriptors.shape)
+
+# REMEMBER:
+# SIFT = Scale-Invariant Feature Transform.
+# DoG = Difference of Gaussian-blurred images.
+# Extrema detection compares 26 neighbors (9+8+9).
+# 3D quadratic function refines keypoint location.
+# Orientation assignment provides rotation invariance.
+# Descriptor size = 4*4*8 = 128.
+# Descriptor matrix shape = (N,128), dtype=float32.
+# N = number of detected keypoints.
+# Euclidean distance is used for descriptor matching.
+# RANSAC rejects geometrically inconsistent matches.
+
+
+# ==========================================================
+# TASK 1: COMPUTER SCREEN DETECTION USING HOUGH LINES
+#
+# Question: Detect monitor screens in a computer lab,
+# classify them as ON/OFF and identify missing screens.
+# ==========================================================
+
+image = cv2.imread("computer_lab.png")
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# STEP 1: Detect edges
+blurred = cv2.GaussianBlur(gray, (5, 5), 1.4)
+edges = cv2.Canny(blurred, 50, 150)
+
+h, w = gray.shape
+
+# STEP 2: Standard Hough line transform
+lines = cv2.HoughLines(
+    edges,
+    1,              # Rho resolution: 1 pixel
+    np.pi / 180,    # Theta resolution: 1 degree
+    60              # Minimum accumulator votes
+)
+
+# Output shape: (N,1,2), convert to (N,2)
+lines = lines.reshape(-1, 2) if lines is not None else []
+
+print("Total lines:", len(lines))
+
+# STEP 3: Separate horizontal and vertical lines
+horizontal = []
+vertical = []
+
+for rho, theta in lines:
+
+    angle = np.degrees(theta)
+
+    # Theta is angle of NORMAL, not line itself
+    # Theta near 90 degrees means horizontal line
+    if abs(angle - 90) < 2:
+        if 0 <= int(rho) < h:
+            horizontal.append(int(rho))
+
+    # Theta near 0 or 180 means vertical line
+    elif angle < 2 or angle > 178:
+        if 0 <= int(abs(rho)) < w:
+            vertical.append(int(abs(rho)))
+
+
+# STEP 4: Remove duplicate nearby lines
+def remove_same(values):
+
+    result = []
+
+    for v in values:
+        same = False
+
+        for r in result:
+            if abs(v - r) <= 3:
+                same = True
+
+        if not same:
+            result.append(v)
+
+    result.sort()
+    return result
+
+
+horizontal = remove_same(horizontal)
+vertical = remove_same(vertical)
+
+# STEP 5: Remove long horizontal desk edges
+thick_edges = cv2.dilate(
+    edges, np.ones((5, 5), np.uint8)
+)
+
+# Desk lines cover more than 90% of image width
+desk = []
+
+for y in horizontal:
+    if (thick_edges[y] > 0).mean() > 0.9:
+        desk.append(y)
+
+for y in desk:
+    horizontal.remove(y)
+
+print("Horizontal lines:", len(horizontal))
+print("Vertical lines:", len(vertical))
+
+# Draw detected horizontal and vertical lines
+line_image = image_rgb.copy()
+
+for y in horizontal:
+    cv2.line(line_image, (0, y), (w, y), (255, 0, 0), 1)
+
+for x in vertical:
+    cv2.line(line_image, (x, 0), (x, h), (0, 255, 0), 1)
+
+
+# STEP 6: Find rectangular monitor screens
+
+# Dilate edges to tolerate small gaps
+edge_check = cv2.dilate(
+    edges, np.ones((7, 7), np.uint8)
+) > 0
+
+boxes = []
+
+# Select two horizontal lines
+for i in range(len(horizontal)):
+    for j in range(i + 1, len(horizontal)):
+
+        y1 = horizontal[i]
+        y2 = horizontal[j]
+
+        box_h = y2 - y1
+
+        # Reject boxes with unsuitable height
+        if box_h < 50 or box_h > 300:
+            continue
+
+        # Select two vertical lines
+        for a in range(len(vertical)):
+            for b in range(a + 1, len(vertical)):
+
+                x1 = vertical[a]
+                x2 = vertical[b]
+
+                box_w = x2 - x1
+
+                # Monitor aspect ratio: width / height
+                if box_w / box_h < 1.2 or box_w / box_h > 2.2:
+                    continue
+
+                # Fraction of edge pixels on each side
+                top = edge_check[y1, x1:x2].mean()
+                bottom = edge_check[y2, x1:x2].mean()
+                left = edge_check[y1:y2, x1].mean()
+                right = edge_check[y1:y2, x2].mean()
+
+                # All four sides must have >85% edge support
+                if (top > 0.85 and bottom > 0.85 and
+                    left > 0.85 and right > 0.85):
+
+                    boxes.append((x1, y1, box_w, box_h))
+
+
+# STEP 7: Remove nested rectangles
+# Avoid detecting inner screen and outer monitor separately
+
+screens = []
+
+for b1 in boxes:
+
+    inside = False
+
+    for b2 in boxes:
+
+        if b1 != b2:
+
+            if (b1[0] >= b2[0] - 3 and
+                b1[1] >= b2[1] - 3 and
+                b1[0] + b1[2] <= b2[0] + b2[2] + 3 and
+                b1[1] + b1[3] <= b2[1] + b2[3] + 3):
+
+                inside = True
+
+    if not inside:
+        screens.append(b1)
+
+print("Screens found:", len(screens))
+
+
+# STEP 8: Group screens into rows
+
+# Sort by vertical position (y-coordinate)
+screens.sort(key=lambda s: s[1])
+
+rows = []
+
+for s in screens:
+
+    # Screens within 60 pixels vertically belong to same row
+    if len(rows) > 0 and abs(s[1] - rows[-1][0][1]) < 60:
+        rows[-1].append(s)
+    else:
+        rows.append([s])
+
+
+# STEP 9: Classify ON/OFF using HSV brightness
+
+hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+
+result = image_rgb.copy()
+
+on_count = 0
+off_count = 0
+missing_count = 0
+
+for r in range(len(rows)):
+
+    row = rows[r]
+
+    # Sort screens from left to right
+    row.sort(key=lambda s: s[0])
+
+    for k in range(len(row)):
+
+        x, y, bw, bh = row[k]
+
+        # Extract middle region, ignoring monitor borders
+        # HSV channel 2 = Value (brightness)
+        middle = hsv[
+            y + bh // 6 : y + bh - bh // 6,
+            x + bw // 6 : x + bw - bw // 6,
+            2
+        ]
+
+        brightness = middle.mean()
+
+        if brightness > 80:
+            status = "ON"
+            color = (0, 255, 0)
+            on_count += 1
+
+        else:
+            status = "OFF"
+            color = (255, 165, 0)
+            off_count += 1
+
+        name = "R" + str(r + 1) + "-" + str(k + 1)
+
+        print(name, status, round(brightness, 1))
+
+        cv2.rectangle(
+            result, (x, y), (x + bw, y + bh), color, 3
+        )
+
+        cv2.putText(
+            result, name + " " + status,
+            (x, y - 8),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2
+        )
+
+
+    # STEP 10: Detect missing screens using spacing
+
+    centers = []
+
+    for s in row:
+        centers.append(s[0] + s[2] / 2)
+
+    # Distance between consecutive screen centers
+    gaps = np.diff(centers)
+
+    if len(gaps) == 0:
+        continue
+
+    # Typical spacing between monitors
+    normal_gap = np.median(gaps)
+
+    if normal_gap <= 0:
+        continue
+
+    avg_w = int(np.mean([s[2] for s in row]))
+    avg_h = int(np.mean([s[3] for s in row]))
+    avg_y = int(np.mean([s[1] for s in row]))
+
+    for k in range(len(gaps)):
+
+        # Double normal gap suggests one missing monitor
+        empty = int(round(gaps[k] / normal_gap)) - 1
+
+        for m in range(empty):
+
+            cx = int(centers[k] + normal_gap * (m + 1))
+
+            missing_count += 1
+
+            cv2.rectangle(
+                result,
+                (cx - avg_w // 2, avg_y),
+                (cx + avg_w // 2, avg_y + avg_h),
+                (255, 0, 0), 3
+            )
+
+            cv2.putText(
+                result, "MISSING",
+                (cx - avg_w // 2, avg_y - 8),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7, (255, 0, 0), 2
+            )
+
+print("Screens ON:", on_count)
+print("Screens OFF:", off_count)
+print("Missing screens:", missing_count)
+
+plt.imshow(result)
+plt.axis("off")
+plt.show()
+
+# REMEMBER:
+# HoughLines returns (rho,theta).
+# rho = perpendicular distance from origin.
+# theta = angle of line's normal.
+# Formula: rho = x*cos(theta) + y*sin(theta).
+# Higher voting threshold generally detects fewer lines.
+# Dilation helps connect small gaps in boundaries.
+# Brightness >80 = ON in this task.
+# Missing screen detection assumes regular spacing.
+# This is an image-specific heuristic, not a universal
+# monitor detector.
+
+
+# ==========================================================
+# TASK 2: LAB ASSET DETECTION USING SIFT + BF + RANSAC
+#
+# Question: Match database asset tags with the lab image,
+# locate PCs, monitors and keyboards, and create inventory.
+# ==========================================================
+
+scene = cv2.imread("lab_scene_assets.png")
+
+names = [
+    "PC-01", "PC-02", "PC-03", "PC-04",
+    "MONITOR", "KEYBOARD"
+]
+
+# Load reference images into dictionary
+database = {}
+
+for name in names:
+    database[name] = cv2.imread(name + ".png")
+
+# STEP 1: Create SIFT detector
+sift = cv2.SIFT_create()
+
+# Extract features from scene
+scene_gray = cv2.cvtColor(scene, cv2.COLOR_BGR2GRAY)
+
+kp_scene, des_scene = sift.detectAndCompute(
+    scene_gray, None
+)
+
+print("Scene keypoints:", len(kp_scene))
+
+# Extract features from every database image
+kp_db = {}
+des_db = {}
+
+for name in names:
+
+    gray = cv2.cvtColor(database[name], cv2.COLOR_BGR2GRAY)
+
+    kp, des = sift.detectAndCompute(gray, None)
+
+    kp_db[name] = kp
+    des_db[name] = des
+
+    print(name, "keypoints:", len(kp))
+
+# Draw scene keypoints
+kp_image = cv2.drawKeypoints(
+    scene, kp_scene, None,
+    flags=cv2.DRAW_MATCHES_FLAGS_DRAW_RICH_KEYPOINTS
+)
+
+# STEP 2: Brute Force matcher using Euclidean distance
+bf = cv2.BFMatcher(cv2.NORM_L2)
+
+
+# STEP 3: Function for detecting multiple object instances
+def find_object(name, max_count):
+
+    kp1 = kp_db[name]
+    des1 = des_db[name]
+
+    h, w = database[name].shape[:2]
+
+    # True = keypoint is available for matching
+    available = np.ones(len(kp_scene), bool)
+
+    found = []
+
+    if des1 is None or des_scene is None:
+        return found
+
+    for t in range(max_count):
+
+        # Indices of available scene keypoints
+        index = np.where(available)[0]
+
+        if len(index) < 2:
+            break
+
+        # Find 2 nearest matches for each descriptor
+        matches = bf.knnMatch(
+            des1, des_scene[index], k=2
+        )
+
+        # Lowe's ratio test
+        good = []
+
+        for m in matches:
+
+            if len(m) == 2:
+                if m[0].distance < 0.75 * m[1].distance:
+                    good.append(m[0])
+
+        # Task requires at least 12 good matches
+        if len(good) < 12:
+            break
+
+        # Source = reference image keypoints
+        src_pts = np.float32([
+            kp1[m.queryIdx].pt for m in good
+        ]).reshape(-1, 1, 2)
+
+        # Destination = scene image keypoints
+        # index maps filtered descriptors to original indices
+        dst_pts = np.float32([
+            kp_scene[index[m.trainIdx]].pt for m in good
+        ]).reshape(-1, 1, 2)
+
+        # Estimate 3x3 homography using RANSAC
+        M, mask = cv2.findHomography(
+            src_pts, dst_pts, cv2.RANSAC, 5.0
+        )
+
+        # Require at least 12 geometrically valid matches
+        if M is None or mask.sum() < 12:
+            break
+
+        # Four corners of reference image
+        corners = np.float32([
+            [0, 0], [w, 0], [w, h], [0, h]
+        ]).reshape(-1, 1, 2)
+
+        # Transform corners into scene coordinates
+        box = cv2.perspectiveTransform(
+            corners, M
+        ).reshape(-1, 2)
+
+        # Reject invalid or very small quadrilaterals
+        if not cv2.isContourConvex(box.astype(np.int32)):
+            break
+
+        if cv2.contourArea(box) < 1500:
+            break
+
+        found.append(box)
+
+        # Expand detected box by 10%
+        center = box.mean(axis=0)
+        bigger_box = (box - center) * 1.1 + center
+
+        # Remove keypoints inside already detected object
+        # This allows detection of another instance
+        for k in index:
+
+            if cv2.pointPolygonTest(
+                bigger_box.astype(np.float32),
+                kp_scene[k].pt,
+                False
+            ) >= 0:
+
+                available[k] = False
+
+    return found
+
+
+# STEP 4: Search all database objects
+
+results = {}
+
+for name in names:
+
+    # Each PC tag should appear once
+    if name.startswith("PC"):
+        results[name] = find_object(name, 1)
+
+    # Multiple monitors and keyboards can exist
+    else:
+        results[name] = find_object(name, 6)
+
+    print(name, "found:", len(results[name]))
+
+
+# STEP 5: Visualize matches for PC-02
+
+kp1 = kp_db["PC-02"]
+des1 = des_db["PC-02"]
+
+matches = bf.knnMatch(des1, des_scene, k=2)
+
+good = []
+
+for pair in matches:
+    if len(pair) == 2:
+        m, n = pair
+        if m.distance < 0.75 * n.distance:
+            good.append(m)
+
+if len(good) >= 4:
+
+    src_pts = np.float32([
+        kp1[m.queryIdx].pt for m in good
+    ]).reshape(-1, 1, 2)
+
+    dst_pts = np.float32([
+        kp_scene[m.trainIdx].pt for m in good
+    ]).reshape(-1, 1, 2)
+
+    M, mask = cv2.findHomography(
+        src_pts, dst_pts, cv2.RANSAC, 5.0
+    )
+
+    if M is not None:
+
+        # Display only RANSAC inlier matches
+        match_image = cv2.drawMatches(
+            database["PC-02"], kp1,
+            scene, kp_scene,
+            good, None,
+            matchColor=(0, 255, 0),
+            matchesMask=mask.ravel().tolist(),
+            flags=2
+        )
+
+        plt.imshow(cv2.cvtColor(
+            match_image, cv2.COLOR_BGR2RGB
+        ))
+        plt.axis("off")
+        plt.show()
+
+
+# STEP 6: Draw all detected assets
+
+result = scene.copy()
+
+for name in names:
+
+    if name.startswith("PC"):
+        color = (0, 255, 0)
+
+    elif name == "MONITOR":
+        color = (255, 200, 0)
+
+    else:
+        color = (0, 120, 255)
+
+    for box in results[name]:
+
+        # Draw closed quadrilateral
+        cv2.polylines(
+            result, [box.astype(np.int32)],
+            True, color, 3
+        )
+
+        cv2.putText(
+            result, name,
+            (int(box[0][0]), int(box[0][1]) - 8),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2
+        )
+
+
+# STEP 7: Create inventory
+
+inventory = {}
+
+pc_names = ["PC-01", "PC-02", "PC-03", "PC-04"]
+
+for name in pc_names:
+
+    if len(results[name]) > 0:
+        inventory[name] = {
+            "MONITOR": 0,
+            "KEYBOARD": 0
+        }
+
+no_owner = []
+
+# Assign each monitor/keyboard to nearest PC on its right
+for item in ["MONITOR", "KEYBOARD"]:
+
+    for box in results[item]:
+
+        item_x = box[:, 0].mean()
+
+        owner = None
+        closest = 300
+
+        for pc in inventory:
+
+            tag_x = results[pc][0][:, 0].mean()
+
+            distance = tag_x - item_x
+
+            if distance > 0 and distance < closest:
+                closest = distance
+                owner = pc
+
+        if owner is None:
+            no_owner.append(item)
+
+        else:
+            inventory[owner][item] += 1
+
+
+# Print final inventory
+for pc in pc_names:
+
+    if pc not in inventory:
+        print(pc, ": not found")
+
+    else:
+
+        monitors = inventory[pc]["MONITOR"]
+        keyboards = inventory[pc]["KEYBOARD"]
+
+        status = []
+
+        if monitors == 0:
+            status.append("monitor missing")
+
+        if keyboards == 0:
+            status.append("keyboard missing")
+
+        print(pc, "Monitors:", monitors,
+              "Keyboards:", keyboards,
+              "Status:", ", ".join(status) or "ok")
+
+print("Items without PC tag:", no_owner)
+
+plt.imshow(cv2.cvtColor(result, cv2.COLOR_BGR2RGB))
+plt.axis("off")
+plt.show()
+
+# REMEMBER:
+# BFMatcher compares descriptors using Euclidean distance.
+# knnMatch(k=2) returns two nearest candidates.
+# Lowe's ratio test rejects ambiguous matches.
+# Smaller ratio threshold = stricter matching.
+# queryIdx = reference descriptor index.
+# trainIdx = destination descriptor index.
+# .pt returns (x,y) keypoint coordinates.
+# Homography shape = (3,3).
+# Point array shape = (N,1,2).
+# Minimum 4 correspondences required for homography.
+# This task requires 12 matches and 12 inliers.
+# RANSAC threshold = 5 pixels.
+# mask contains 1 for inliers and 0 for outliers.
+# perspectiveTransform transforms coordinates.
+# pointPolygonTest returns:
+# Positive = inside, negative = outside, zero = boundary
+# when measureDist=False, values are +1, -1 or 0.
+
+
+# ==========================================================
+# TASK 3: WAVELET DENOISING AND ANOMALY DETECTION
+#
+# Question: Apply DWT to sensor data, remove noise,
+# reconstruct signal and detect anomalies using residuals.
+# ==========================================================
+
+import pywt
+
+# Generate 1000 normally distributed sensor readings
+np.random.seed(0)
+
+sensor_data = np.random.normal(0, 1, 1000)
+
+# STEP 1: Discrete Wavelet Transform
+# db4 = Daubechies wavelet
+# level=4 means four decomposition levels
+coeffs = pywt.wavedec(
+    sensor_data, "db4", level=4
+)
+
+print("Coefficient arrays:", len(coeffs))
+
+# Output:
+# [cA4, cD4, cD3, cD2, cD1]
+# cA = approximation coefficients
+# cD = detail coefficients
+
+# STEP 2: Estimate noise using finest detail coefficients
+sigma = np.median(np.abs(coeffs[-1])) / 0.6745
+
+# Universal threshold
+threshold = sigma * np.sqrt(
+    2 * np.log(len(sensor_data))
+)
+
+print("Threshold:", threshold)
+
+# STEP 3: Apply soft thresholding
+# Keep approximation coefficients unchanged
+new_coeffs = [coeffs[0]]
+
+# Remove noise from detail coefficients
+for c in coeffs[1:]:
+
+    new_coeffs.append(
+        pywt.threshold(c, threshold, mode="soft")
+    )
+
+# STEP 4: Inverse wavelet transform
+denoised = pywt.waverec(new_coeffs, "db4")
+
+# Restore original signal length
+denoised = denoised[:len(sensor_data)]
+
+# STEP 5: Calculate residuals
+residuals = sensor_data - denoised
+
+# Anomaly threshold = 2 standard deviations
+limit = 2 * np.std(residuals)
+
+# Get indices of unusually large residuals
+anomalies = np.where(
+    np.abs(residuals) > limit
+)[0]
+
+print("Anomaly limit:", limit)
+print("Anomalies found:", len(anomalies))
+
+# STEP 6: Plot signals and anomalies
+
+plt.figure(figsize=(12, 7))
+
+plt.subplot(2, 1, 1)
+plt.plot(sensor_data, label="Sensor Data")
+plt.plot(denoised, "--", label="Denoised Signal")
+plt.legend()
+
+plt.subplot(2, 1, 2)
+plt.plot(residuals, "r", label="Residuals")
+
+plt.scatter(
+    anomalies, residuals[anomalies],
+    color="g", label="Anomalies", zorder=3
+)
+
+plt.legend()
+plt.tight_layout()
+plt.show()
+
+# REMEMBER:
+# wavedec() performs multilevel DWT.
+# waverec() performs inverse wavelet reconstruction.
+# Level 4 produces 5 coefficient arrays.
+# coeffs[0] = approximation (main signal information).
+# coeffs[-1] = finest detail coefficients.
+#
+# Soft threshold:
+# abs(c) <= threshold: coefficient becomes zero.
+# abs(c) > threshold: magnitude reduced by threshold.
+#
+# Higher threshold removes more detail/noise.
+# Residual = original - reconstructed signal.
+# Anomaly condition: abs(residual) > 2*std(residual).
+# np.where(...)[0] returns matching indices.
+# Flagged anomalies are statistical candidates, not
+# confirmed real-world sensor faults.
+#
+# If pywt is missing:
+# pip install PyWavelets
+
+
+# ==========================================================
+# TASK 4: OBJECT DETECTION IN IMAGE AND VIDEO USING SIFT
+#
+# Question: Locate a reference object in a test image
+# and video using SIFT, FLANN and RANSAC homography.
+# ==========================================================
+
+reference = cv2.imread("box.png")
+test_image = cv2.imread("box_in_scene.png")
+
+sift = cv2.SIFT_create()
+
+# Extract reference features only once
+ref_gray = cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY)
+
+kp1, des1 = sift.detectAndCompute(ref_gray, None)
+
+print("Reference keypoints:", len(kp1))
+
+# FLANN approximate nearest-neighbor matcher
+index_params = dict(
+    algorithm=1,       # KD-tree algorithm
+    trees=5            # Number of KD-trees
+)
+
+search_params = dict(
+    checks=50          # Search effort
+)
+
+flann = cv2.FlannBasedMatcher(
+    index_params, search_params
+)
+
+# Reference image corners
+h, w = ref_gray.shape
+
+corners = np.float32([
+    [0, 0], [w, 0], [w, h], [0, h]
+]).reshape(-1, 1, 2)
+
+
+# Function works for both image and video frame
+def find_object(frame):
+
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+    kp2, des2 = sift.detectAndCompute(gray, None)
+
+    output = frame.copy()
+
+    found = False
+    inliers = 0
+    good = []
+
+    # Check that enough descriptors exist
+    if des1 is not None and des2 is not None and len(kp2) > 2:
+
+        matches = flann.knnMatch(des1, des2, k=2)
+
+        # Lowe's ratio test (stricter than Task 2)
+        for m in matches:
+
+            if len(m) == 2:
+                if m[0].distance < 0.7 * m[1].distance:
+                    good.append(m[0])
+
+        # Require at least 10 good matches
+        if len(good) >= 10:
+
+            src_pts = np.float32([
+                kp1[m.queryIdx].pt for m in good
+            ]).reshape(-1, 1, 2)
+
+            dst_pts = np.float32([
+                kp2[m.trainIdx].pt for m in good
+            ]).reshape(-1, 1, 2)
+
+            # Estimate homography
+            M, mask = cv2.findHomography(
+                src_pts, dst_pts, cv2.RANSAC, 5.0
+            )
+
+            if M is not None:
+
+                # Count geometrically correct matches
+                inliers = int(mask.sum())
+
+                # Map reference corners onto current frame
+                box = cv2.perspectiveTransform(corners, M)
+
+                if inliers >= 10 and cv2.isContourConvex(
+                    np.int32(box)
+                ):
+
+                    found = True
+
+                    cv2.polylines(
+                        output, [np.int32(box)],
+                        True, (0, 255, 0), 3
+                    )
+
+    # Display detection status
+    if found:
+
+        cv2.putText(
+            output, "Found " + str(inliers),
+            (10, 25), cv2.FONT_HERSHEY_SIMPLEX,
+            0.7, (0, 255, 0), 2
+        )
+
+    else:
+
+        cv2.putText(
+            output, "Not Found",
+            (10, 25), cv2.FONT_HERSHEY_SIMPLEX,
+            0.7, (0, 0, 255), 2
+        )
+
+    return output, found, inliers, kp2, good
+
+
+# STEP 1: Test on image
+result, found, inliers, kp2, good = find_object(test_image)
+
+print("Good matches:", len(good))
+print("Inliers:", inliers)
+
+# Visualize ratio-test matches
+match_image = cv2.drawMatches(
+    reference, kp1, result, kp2,
+    good, None, flags=2
+)
+
+plt.imshow(cv2.cvtColor(match_image, cv2.COLOR_BGR2RGB))
+plt.axis("off")
+plt.show()
+
+
+# STEP 2: Apply same function on video frames
+
+cap = cv2.VideoCapture("test_video.mp4")
+
+# Read video properties
+fps = cap.get(cv2.CAP_PROP_FPS)
+
+width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+# Create output video
+fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+
+out = cv2.VideoWriter(
+    "result_video.mp4",
+    fourcc, fps, (width, height)
+)
+
+frame_no = 0
+found_count = 0
+inliers_list = []
+saved_frames = {}
+
+while True:
+
+    # ret indicates whether frame was read successfully
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Detect object independently in every frame
+    result, found, inliers, kp2, good = find_object(frame)
+
+    out.write(result)
+
+    inliers_list.append(inliers)
+
+    if found:
+        found_count += 1
+
+    if frame_no in [0, 30, 60, 75, 95, 120, 149]:
+        saved_frames[frame_no] = result
+
+    frame_no += 1
+
+# Release video resources
+cap.release()
+out.release()
+
+print("Total frames:", frame_no)
+print("Object found in:", found_count, "frames")
+
+# Plot inlier count across frames
+plt.plot(inliers_list)
+
+# Minimum required inliers
+plt.axhline(10, color="r", linestyle="--")
+
+plt.title("Inliers per Frame")
+plt.show()
+
+# REMEMBER:
+# FLANN = Fast Library for Approximate Nearest Neighbors.
+# BF searches descriptors directly.
+# FLANN uses approximate nearest-neighbor search.
+# algorithm=1 means KD-tree.
+# More checks generally improve search accuracy but
+# increase computation.
+# Lowe ratio = 0.7.
+# RANSAC threshold = 5.0.
+# Minimum accepted good matches/inliers = 10.
+# Reference features calculated once to save computation.
+# This performs frame-by-frame detection, not a separate
+# temporal tracking algorithm.
+# VideoWriter size is (width,height), NOT (height,width).
+
+
+# ==========================================================
+# TASK 5: PANORAMA STITCHING USING SIFT AND HOMOGRAPHY
+#
+# Question: Stitch three overlapping images, compare
+# simple stitching and weighted blending, crop borders.
+# ==========================================================
+
+img1 = cv2.imread("boat1.jpg")
+img2 = cv2.imread("boat2.jpg")
+img3 = cv2.imread("boat3.jpg")
+
+# Resize images for faster processing
+img1 = cv2.resize(img1, (1000, 667))
+img2 = cv2.resize(img2, (1000, 667))
+img3 = cv2.resize(img3, (1000, 667))
+
+images = [img1, img2, img3]
+
+# STEP 1: Extract SIFT features
+sift = cv2.SIFT_create()
+
+keypoints = []
+descriptors = []
+
+for img in images:
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+    kp, des = sift.detectAndCompute(gray, None)
+
+    keypoints.append(kp)
+    descriptors.append(des)
+
+    print("Keypoints:", len(kp))
+
+bf = cv2.BFMatcher()
+
+
+# STEP 2: Find homography from image a to image b
+def get_homography(a, b):
+
+    matches = bf.knnMatch(
+        descriptors[a], descriptors[b], k=2
+    )
+
+    good = []
+
+    # Lowe's ratio test
+    for pair in matches:
+
+        if len(pair) == 2:
+            m, n = pair
+
+            if m.distance < 0.75 * n.distance:
+                good.append(m)
+
+    src_pts = np.float32([
+        keypoints[a][m.queryIdx].pt for m in good
+    ]).reshape(-1, 1, 2)
+
+    dst_pts = np.float32([
+        keypoints[b][m.trainIdx].pt for m in good
+    ]).reshape(-1, 1, 2)
+
+    # RANSAC reprojection threshold = 4 pixels
+    H, mask = cv2.findHomography(
+        src_pts, dst_pts, cv2.RANSAC, 4.0
+    )
+
+    print("Good matches:", len(good))
+    print("Inliers:", int(mask.sum()))
+
+    return H, good, mask
+
+
+# STEP 3: Use middle image as reference/base
+
+# Image 1 mapped onto Image 2
+H1, good1, mask1 = get_homography(0, 1)
+
+# Image 3 mapped onto Image 2
+H3, good3, mask3 = get_homography(2, 1)
+
+# Middle image needs no transformation
+H2 = np.eye(3)
+
+H_list = [H1, H2, H3]
+
+# Display inlier matches between image 1 and image 2
+match_image = cv2.drawMatches(
+    img1, keypoints[0],
+    img2, keypoints[1],
+    good1, None,
+    matchColor=(0, 255, 0),
+    matchesMask=mask1.ravel().tolist(),
+    flags=2
+)
+
+
+# STEP 4: Calculate final panorama dimensions
+
+all_corners = []
+
+for i in range(3):
+
+    h, w = images[i].shape[:2]
+
+    corners = np.float32([
+        [0, 0], [w, 0], [w, h], [0, h]
+    ]).reshape(-1, 1, 2)
+
+    # Find where corners move after transformation
+    moved = cv2.perspectiveTransform(
+        corners, H_list[i]
+    )
+
+    all_corners.append(moved)
+
+# Combine corners of all 3 images
+all_corners = np.concatenate(all_corners)
+
+# Find extreme transformed coordinates
+x_min, y_min = np.floor(
+    all_corners.min(axis=0).ravel()
+).astype(int)
+
+x_max, y_max = np.ceil(
+    all_corners.max(axis=0).ravel()
+).astype(int)
+
+# Translation matrix shifts negative coordinates
+# into the positive panorama canvas
+T = np.array([
+    [1, 0, -x_min],
+    [0, 1, -y_min],
+    [0, 0, 1]
+], dtype=float)
+
+pano_w = x_max - x_min
+pano_h = y_max - y_min
+
+print("Panorama size:", pano_w, pano_h)
+
+
+# STEP 5: Warp all images into same canvas
+
+warped = []
+weights = []
+
+for i in range(3):
+
+    # First apply homography, then translation
+    img_warp = cv2.warpPerspective(
+        images[i],
+        T @ H_list[i],
+        (pano_w, pano_h)
+    )
+
+    # Create mask identifying valid image region
+    mask = cv2.warpPerspective(
+        np.ones(images[i].shape[:2], np.uint8),
+        T @ H_list[i],
+        (pano_w, pano_h),
+        flags=cv2.INTER_NEAREST
+    )
+
+    # Pixels far from image boundary receive higher weight
+    weight = cv2.distanceTransform(
+        mask, cv2.DIST_L2, 5
+    )
+
+    warped.append(img_warp.astype(np.float32))
+    weights.append(weight)
+
+
+# STEP 6: Simple stitching without blending
+
+simple = np.zeros(
+    (pano_h, pano_w, 3), np.uint8
+)
+
+for img_warp in warped:
+
+    # Find non-black pixels
+    filled = img_warp.sum(axis=2) > 0
+
+    # Later images overwrite previous images
+    simple[filled] = img_warp[filled].astype(np.uint8)
+
+
+# STEP 7: Weighted blending
+
+total_weight = weights[0] + weights[1] + weights[2]
+
+# Prevent division by zero
+total_weight[total_weight == 0] = 1
+
+panorama = np.zeros(
+    (pano_h, pano_w, 3), np.float32
+)
+
+for i in range(3):
+
+    # Convert weight shape (H,W) into (H,W,1)
+    # so same weight is applied to all 3 color channels
+    panorama += warped[i] * weights[i][:, :, None]
+
+# Weighted average of overlapping images
+panorama = panorama / total_weight[:, :, None]
+
+panorama = panorama.astype(np.uint8)
+
+
+# STEP 8: Crop black borders
+
+filled = (weights[0] + weights[1] + weights[2]) > 0
+
+# Keep rows having more than 98% valid pixels
+rows = np.where(filled.mean(axis=1) > 0.98)[0]
+
+final = panorama
+
+if len(rows) > 0:
+
+    # Keep columns having more than 98% valid pixels
+    cols = np.where(
+        filled[rows[0]:rows[-1] + 1].mean(axis=0) > 0.98
+    )[0]
+
+    if len(cols) > 0:
+
+        final = panorama[
+            rows[0]:rows[-1] + 1,
+            cols[0]:cols[-1] + 1
+        ]
+
+# Save final panorama
+cv2.imwrite("panorama.jpg", final)
+
+# Compare results
+plt.figure(figsize=(18, 11))
+
+plt.subplot(3, 1, 1)
+plt.imshow(cv2.cvtColor(simple, cv2.COLOR_BGR2RGB))
+plt.title("Without Blending")
+plt.axis("off")
+
+plt.subplot(3, 1, 2)
+plt.imshow(cv2.cvtColor(panorama, cv2.COLOR_BGR2RGB))
+plt.title("With Blending")
+plt.axis("off")
+
+plt.subplot(3, 1, 3)
+plt.imshow(cv2.cvtColor(final, cv2.COLOR_BGR2RGB))
+plt.title("Final Panorama")
+plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+# REMEMBER:
+# Homography maps corresponding points between images.
+# Middle image uses identity matrix np.eye(3).
+# perspectiveTransform transforms POINTS.
+# warpPerspective transforms entire IMAGE.
+# T @ H = apply homography first, translation second.
+# Translation prevents negative coordinates being cropped.
+# Distance transform gives higher weight to interior pixels.
+# Simple stitching may produce visible seams.
+# Weighted blending produces smoother transitions.
+# Blending formula:
+# Result = sum(weight_i * image_i) / sum(weight_i).
+# float32 prevents overflow during weighted calculations.
+# [:,:,None] adds a channel dimension for broadcasting.
+# Simple non-black mask may incorrectly skip real black pixels.
+# Cropping uses an image-specific 98% validity rule.
+
+
+# ==========================================================
+# TASK 6: ROAD LANE DETECTION USING HOUGH LINES
+#
+# Question: Detect road lanes in images and video using
+# Canny, ROI masking and probabilistic Hough transform.
+# ==========================================================
+
+# STEP 1: Function to combine multiple line segments
+# into one left lane and one right lane
+
+def average_lines(lines, h):
+
+    # Top endpoint of final lane
+    top = int(0.62 * h)
+
+    left_x = []
+    left_y = []
+
+    right_x = []
+    right_y = []
+
+    for x1, y1, x2, y2 in lines:
+
+        # Avoid division by zero for vertical lines
+        if x1 == x2:
+            continue
+
+        # Slope of line segment
+        slope = (y2 - y1) / (x2 - x1)
+
+        # Left lane: negative slope
+        if slope < -0.5:
+
+            left_x += [x1, x2]
+            left_y += [y1, y2]
+
+        # Right lane: positive slope
+        elif slope > 0.5:
+
+            right_x += [x1, x2]
+            right_y += [y1, y2]
+
+    left_line = None
+    right_line = None
+
+    # Fit line using all left-lane endpoints
+    if len(left_x) > 0:
+
+        # Fit x = a*y + b
+        a, b = np.polyfit(left_y, left_x, 1)
+
+        left_line = (
+            int(a * h + b), h,
+            int(a * top + b), top
+        )
+
+    # Fit line using all right-lane endpoints
+    if len(right_x) > 0:
+
+        a, b = np.polyfit(right_y, right_x, 1)
+
+        right_line = (
+            int(a * h + b), h,
+            int(a * top + b), top
+        )
+
+    return left_line, right_line
+
+
+# STEP 2: Draw final lane lines and green road region
+
+def draw_lanes(image, left_line, right_line):
+
+    # Empty color image
+    layer = np.zeros_like(image)
+
+    # Fill area between lanes if both are available
+    if left_line is not None and right_line is not None:
+
+        points = np.array([[
+            (left_line[0], left_line[1]),
+            (left_line[2], left_line[3]),
+            (right_line[2], right_line[3]),
+            (right_line[0], right_line[1])
+        ]], np.int32)
+
+        cv2.fillPoly(layer, points, (0, 70, 0))
+
+    # Draw red lane lines on top of filled region
+    if left_line is not None:
+
+        cv2.line(
+            layer,
+            (left_line[0], left_line[1]),
+            (left_line[2], left_line[3]),
+            (0, 0, 255), 12
+        )
+
+    if right_line is not None:
+
+        cv2.line(
+            layer,
+            (right_line[0], right_line[1]),
+            (right_line[2], right_line[3]),
+            (0, 0, 255), 12
+        )
+
+    # Overlay lane layer on original image
+    return cv2.addWeighted(image, 1, layer, 0.6, 0)
+
+
+# STEP 3: Complete lane detection pipeline
+
+def lane_detection(image):
+
+    h, w = image.shape[:2]
+
+    # Convert to grayscale
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    # Gaussian blur (sigma automatically calculated)
+    blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    # Detect road edges
+    edges = cv2.Canny(blurred, 50, 150)
+
+    # Trapezoidal region of interest
+    roi_points = np.array([[
+        (int(0.05 * w), h),
+        (int(0.45 * w), int(0.6 * h)),
+        (int(0.55 * w), int(0.6 * h)),
+        (int(0.97 * w), h)
+    ]], np.int32)
+
+    # Black mask of same dimensions as edge map
+    mask = np.zeros_like(edges)
+
+    # Make road region white
+    cv2.fillPoly(mask, roi_points, 255)
+
+    # Keep edges only inside road region
+    roi_edges = cv2.bitwise_and(edges, mask)
+
+    # Probabilistic Hough line transform
+    lines = cv2.HoughLinesP(
+        roi_edges,
+        2,                 # Rho resolution
+        np.pi / 180,       # Theta resolution
+        40,                # Voting threshold
+        minLineLength=30,  # Minimum segment length
+        maxLineGap=150     # Maximum gap to connect
+    )
+
+    # No detected lines
+    if lines is None:
+        return image, None, None
+
+    # Shape (N,1,4) becomes (N,4)
+    lines = lines.reshape(-1, 4)
+
+    # Combine detected segments into final lanes
+    left_line, right_line = average_lines(lines, h)
+
+    result = draw_lanes(image, left_line, right_line)
+
+    return result, left_line, right_line
+
+
+# STEP 4: Test on all three road images
+
+files = [
+    "solidWhiteCurve.jpg",
+    "solidWhiteRight.jpg",
+    "solidYellowLeft.jpg"
+]
+
+plt.figure(figsize=(18, 10))
+
+for i in range(3):
+
+    img = cv2.imread(files[i])
+
+    result, left_line, right_line = lane_detection(img)
+
+    print("Left lane:", left_line)
+    print("Right lane:", right_line)
+
+    plt.subplot(2, 3, i + 1)
+    plt.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+    plt.title(files[i])
+    plt.axis("off")
+
+    plt.subplot(2, 3, i + 4)
+    plt.imshow(cv2.cvtColor(result, cv2.COLOR_BGR2RGB))
+    plt.title("Detected Lanes")
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+
+# STEP 5: Apply lane detection on video
+
+cap = cv2.VideoCapture("solidWhiteRight.mp4")
+
+fps = cap.get(cv2.CAP_PROP_FPS)
+
+width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+out = cv2.VideoWriter(
+    "lanes_video.mp4",
+    cv2.VideoWriter_fourcc(*"mp4v"),
+    fps, (width, height)
+)
+
+frame_count = 0
+both_found = 0
+saved_frames = []
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    result, left_line, right_line = lane_detection(frame)
+
+    out.write(result)
+
+    frame_count += 1
+
+    if left_line is not None and right_line is not None:
+        both_found += 1
+
+    if frame_count in [1, 60, 120, 200]:
+        saved_frames.append(result)
+
+cap.release()
+out.release()
+
+print("Total frames:", frame_count)
+print("Both lanes found in:", both_found, "frames")
+
+# REMEMBER:
+# ROI = Region of Interest.
+# ROI removes irrelevant edges outside the road.
+# HoughLines returns (rho,theta).
+# HoughLinesP returns (x1,y1,x2,y2).
+# HoughLinesP detects finite line segments.
+# minLineLength: reject short segments.
+# maxLineGap: maximum gap between connected segments.
+# Left lane slope < -0.5.
+# Right lane slope > 0.5.
+# Nearly horizontal lines are ignored.
+# np.polyfit(y,x,1) fits x = a*y + b.
+# Degree 1 means straight-line fitting.
+# addWeighted formula:
+# result = image*1 + layer*0.6 + 0.
+# This implementation approximates lanes as straight lines,
+# even when the actual road is curved.
+
+
+# ==========================================================
+# TASK 7: COIN DETECTION USING HOUGH CIRCLE TRANSFORM
+#
+# Question: Detect and count coins, classify small/big
+# coins, test different param2 values and another image.
+# ==========================================================
+
+image = cv2.imread("coins.png")
+
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+# Median blur reduces noise and internal coin details
+blurred = cv2.medianBlur(gray, 5)
+
+# Canny edges for visualization only
+edges = cv2.Canny(blurred, 50, 100)
+
+# STEP 1: Detect circles
+
+circles = cv2.HoughCircles(
+    blurred,
+    cv2.HOUGH_GRADIENT,
+    dp=1.2,
+    minDist=25,
+    param1=100,
+    param2=30,
+    minRadius=12,
+    maxRadius=40
+)
+
+# HoughCircles takes blurred GRAYSCALE image,
+# not the separately calculated Canny edge map.
+
+result = image_rgb.copy()
+count = 0
+
+if circles is not None:
+
+    # Shape (1,N,3) becomes (N,3)
+    # Each circle contains (center_x,center_y,radius)
+    circles = np.round(circles[0]).astype(int)
+
+    for x, y, r in circles:
+
+        count += 1
+
+        # Draw circle boundary
+        cv2.circle(result, (x, y), r, (0, 255, 0), 2)
+
+        # Draw center
+        cv2.circle(result, (x, y), 2, (255, 0, 0), 3)
+
+        # Label coin number
+        cv2.putText(
+            result, str(count),
+            (x - 8, y + 5),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45, (0, 0, 255), 2
+        )
+
+print("Total coins:", count)
+
+plt.imshow(result)
+plt.axis("off")
+plt.show()
+
+
+# STEP 2: Classify small and big coins using radius
+
+small = 0
+big = 0
+
+size_result = image_rgb.copy()
+
+if circles is not None and len(circles) > 0:
+
+    # Extract third column (radius)
+    radius = circles[:, 2]
+
+    # Midpoint between minimum and maximum radius
+    middle = (radius.min() + radius.max()) / 2
+
+    for x, y, r in circles:
+
+        if r < middle:
+
+            small += 1
+
+            cv2.circle(
+                size_result, (x, y), r, (0, 200, 255), 2
+            )
+
+        else:
+
+            big += 1
+
+            cv2.circle(
+                size_result, (x, y), r, (255, 0, 0), 2
+            )
+
+    plt.hist(radius, bins=15)
+    plt.title("Radius of Coins")
+    plt.show()
+
+print("Small coins:", small)
+print("Big coins:", big)
+
+
+# STEP 3: Experiment with different param2 values
+
+values = [15, 30, 50]
+
+plt.figure(figsize=(16, 4))
+
+for i in range(3):
+
+    c = cv2.HoughCircles(
+        blurred,
+        cv2.HOUGH_GRADIENT,
+        dp=1.2,
+        minDist=25,
+        param1=100,
+        param2=values[i],
+        minRadius=12,
+        maxRadius=40
+    )
+
+    temp = image_rgb.copy()
+    n = 0
+
+    if c is not None:
+
+        for x, y, r in np.round(c[0]).astype(int):
+
+            cv2.circle(
+                temp, (x, y), r, (0, 255, 0), 2
+            )
+
+            n += 1
+
+    plt.subplot(1, 3, i + 1)
+    plt.imshow(temp)
+    plt.title("param2=" + str(values[i]) +
+              ", found=" + str(n))
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+
+# STEP 4: Apply Hough circles to second image
+
+image2 = cv2.imread("smarties.png")
+
+gray2 = cv2.cvtColor(image2, cv2.COLOR_BGR2GRAY)
+
+blurred2 = cv2.medianBlur(gray2, 5)
+
+circles2 = cv2.HoughCircles(
+    blurred2,
+    cv2.HOUGH_GRADIENT,
+    dp=1,
+    minDist=30,
+    param1=100,
+    param2=30,
+    minRadius=15,
+    maxRadius=50
+)
+
+result2 = cv2.cvtColor(image2, cv2.COLOR_BGR2RGB)
+
+count2 = 0
+
+if circles2 is not None:
+
+    for x, y, r in np.round(circles2[0]).astype(int):
+
+        count2 += 1
+
+        cv2.circle(result2, (x, y), r, (0, 255, 0), 2)
+        cv2.circle(result2, (x, y), 2, (255, 0, 0), 3)
+
+print("Total in second image:", count2)
+
+plt.imshow(result2)
+plt.axis("off")
+plt.show()
+
+# REMEMBER:
+# Circle equation: (x-a)^2 + (y-b)^2 = r^2.
+# Circle parameters: center (a,b) and radius r.
+# dp = inverse ratio of accumulator resolution
+# to image resolution.
+# dp=1 means same resolution.
+# Larger dp means lower accumulator resolution.
+# minDist = minimum distance between circle centers.
+# Small minDist may produce duplicate circles.
+# Large minDist may miss nearby circles.
+# param1 = upper internal Canny threshold.
+# Lower internal Canny threshold is half of param1.
+# param2 = circle-center accumulator threshold.
+# Lower param2 generally detects more circles,
+# including false detections.
+# Higher param2 may miss real circles.
+# minRadius/maxRadius restrict allowed circle sizes.
+# Small/big classification here uses radius midpoint,
+# not actual physical coin denominations.
+
+
+# ==========================================================
+# TASK 8: SECURITY ZONE AND INTRUSION DETECTION
+#
+# Question: Detect moving/new objects in video using
+# background subtraction and boundary detection.
+# Trigger alarm when an object enters a security zone.
+# ==========================================================
+
+video_path = "vtest.avi"
+
+# Use 0 instead of filename for webcam
+
+# Polygon coordinates of security zone
+zone = np.array([
+    [360, 385],
+    [560, 405],
+    [610, 525],
+    [330, 525]
+], np.int32)
+
+
+# STEP 1: Read first frame and visualize security zone
+
+cap = cv2.VideoCapture(video_path)
+
+ret, first_frame = cap.read()
+
+cap.release()
+
+if ret:
+
+    zone_image = first_frame.copy()
+
+    cv2.polylines(
+        zone_image, [zone], True, (0, 0, 255), 2
+    )
+
+    cv2.putText(
+        zone_image, "SECURITY ZONE",
+        (330, 375),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6, (0, 0, 255), 2
+    )
+
+    plt.imshow(cv2.cvtColor(
+        zone_image, cv2.COLOR_BGR2RGB
+    ))
+
+    plt.axis("off")
+    plt.show()
+
+
+# STEP 2: Simulate an abandoned bag
+# Artificial bag is inserted from frame 450 onward
+
+def add_bag(frame):
+
+    x, y = 375, 445
+
+    # Filled rectangle represents bag body
+    cv2.rectangle(
+        frame, (x, y), (x + 38, y + 30),
+        (25, 35, 70), -1
+    )
+
+    # Bag outline
+    cv2.rectangle(
+        frame, (x, y), (x + 38, y + 30),
+        (10, 15, 30), 2
+    )
+
+    # Bag handle
+    cv2.rectangle(
+        frame, (x + 12, y - 8), (x + 26, y),
+        (10, 15, 30), 2
+    )
+
+    return frame
+
+
+# STEP 3: Open video and create output writer
+
+cap = cv2.VideoCapture(video_path)
+
+fps = cap.get(cv2.CAP_PROP_FPS)
+
+width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+out = cv2.VideoWriter(
+    "security_result.mp4",
+    cv2.VideoWriter_fourcc(*"mp4v"),
+    fps, (width, height)
+)
+
+# Create binary security zone mask
+zone_mask = np.zeros((height, width), np.uint8)
+
+cv2.fillPoly(zone_mask, [zone], 255)
+
+
+# STEP 4: Create background subtractor
+
+bg = cv2.createBackgroundSubtractorMOG2(
+    history=300,
+    varThreshold=40,
+    detectShadows=True
+)
+
+# MOG2 separates foreground objects from background
+
+# Small kernel removes noise
+kernel_small = cv2.getStructuringElement(
+    cv2.MORPH_ELLIPSE, (3, 3)
+)
+
+# Larger kernel fills gaps
+kernel_big = cv2.getStructuringElement(
+    cv2.MORPH_ELLIPSE, (9, 9)
+)
+
+frame_no = 0
+alarm_frames = 0
+alarm_on = False
+alarm_list = []
+saved_frames = {}
+
+
+# STEP 5: Process video frame by frame
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Simulate stationary bag from frame 450
+    if frame_no >= 450:
+        frame = add_bag(frame)
+
+    # First 60 frames: learn background
+    if frame_no < 60:
+
+        fg_mask = bg.apply(frame)
+
+    else:
+
+        # Very slow background learning
+        # Prevent stationary bag from quickly becoming
+        # part of background
+        fg_mask = bg.apply(frame, learningRate=0.0001)
+
+    # MOG2 mask values:
+    # 0 = background
+    # 127 = shadow
+    # 255 = foreground
+
+    # Remove shadows and keep actual foreground
+    _, fg_mask = cv2.threshold(
+        fg_mask, 200, 255, cv2.THRESH_BINARY
+    )
+
+
+    # STEP 6: Clean foreground mask
+
+    # Opening = erosion followed by dilation
+    # Removes small unwanted blobs
+    fg_mask = cv2.morphologyEx(
+        fg_mask, cv2.MORPH_OPEN, kernel_small
+    )
+
+    # Closing = dilation followed by erosion
+    # Fills small holes
+    fg_mask = cv2.morphologyEx(
+        fg_mask, cv2.MORPH_CLOSE, kernel_big
+    )
+
+    # Expand and connect foreground regions
+    fg_mask = cv2.dilate(
+        fg_mask, None, iterations=2
+    )
+
+
+    # STEP 7: Boundary detection using contours
+
+    contours, _ = cv2.findContours(
+        fg_mask,
+        cv2.RETR_EXTERNAL,
+        cv2.CHAIN_APPROX_SIMPLE
+    )
+
+    result = frame.copy()
+
+    objects_in_zone = 0
+
+    # Ignore detections during background warm-up
+    if frame_no >= 60:
+
+        for c in contours:
+
+            # Ignore small noise regions
+            if cv2.contourArea(c) < 350:
+                continue
+
+            # Bounding rectangle of foreground object
+            x, y, w, h = cv2.boundingRect(c)
+
+            # Bottom center point of object
+            foot = (x + w // 2, y + h)
+
+            # Check if bottom center is inside security zone
+            foot_inside = cv2.pointPolygonTest(
+                zone, foot, False
+            ) >= 0
+
+
+            # STEP 8: Calculate object-zone overlap
+
+            # Extract foreground pixels inside bounding box
+            obj = fg_mask[y:y + h, x:x + w]
+
+            # Extract pixels that also belong to zone
+            obj_in_zone = cv2.bitwise_and(
+                obj,
+                zone_mask[y:y + h, x:x + w]
+            )
+
+            # Fraction of foreground pixels inside zone
+            # max(1,...) prevents division by zero
+            overlap = (
+                np.count_nonzero(obj_in_zone) /
+                max(1, np.count_nonzero(obj))
+            )
+
+            # Intrusion if foot is inside OR overlap >30%
+            if foot_inside or overlap > 0.3:
+
+                color = (0, 0, 255)
+                objects_in_zone += 1
+
+            else:
+
+                color = (0, 255, 0)
+
+            # Draw actual object boundary
+            cv2.drawContours(
+                result, [c], -1, color, 2
+            )
+
+            # Draw bounding rectangle
+            cv2.rectangle(
+                result, (x, y), (x + w, y + h),
+                color, 1
+            )
+
+
+    # STEP 9: Trigger alarm
+
+    if objects_in_zone > 0:
+
+        alarm_frames += 1
+
+        # Red security zone
+        cv2.polylines(
+            result, [zone], True, (0, 0, 255), 3
+        )
+
+        # Red alarm banner
+        cv2.rectangle(
+            result, (0, 0), (width, 45),
+            (0, 0, 255), -1
+        )
+
+        cv2.putText(
+            result, "ALARM! Object in security zone",
+            (10, 32),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9, (255, 255, 255), 2
+        )
+
+        # Print only when alarm changes from OFF to ON
+        if not alarm_on:
+
+            print(
+                "Alarm started at frame", frame_no,
+                "Time:", round(frame_no / fps, 1), "sec"
+            )
+
+        alarm_on = True
+
+    else:
+
+        # No object inside security zone
+        cv2.polylines(
+            result, [zone], True, (0, 200, 255), 2
+        )
+
+        cv2.putText(
+            result, "Clear", (10, 32),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9, (0, 200, 0), 2
+        )
+
+        if alarm_on:
+            print("Alarm stopped at frame", frame_no)
+
+        alarm_on = False
+
+
+    # STEP 10: Save results
+
+    alarm_list.append(objects_in_zone)
+
+    out.write(result)
+
+    # Save selected frames and foreground masks
+    if frame_no in [200, 455, 560, 610]:
+
+        saved_frames[frame_no] = (
+            result.copy(), fg_mask.copy()
+        )
+
+    frame_no += 1
+
+
+cap.release()
+out.release()
+
+print("Total frames:", frame_no)
+print("Frames with alarm:", alarm_frames)
+
+
+# STEP 11: Display saved frames and masks
+
+plt.figure(figsize=(18, 8))
+
+i = 1
+
+for f in saved_frames:
+
+    plt.subplot(2, 4, i)
+
+    plt.imshow(cv2.cvtColor(
+        saved_frames[f][0], cv2.COLOR_BGR2RGB
+    ))
+
+    plt.title("Frame " + str(f))
+    plt.axis("off")
+
+    plt.subplot(2, 4, i + 4)
+    plt.imshow(saved_frames[f][1], cmap="gray")
+    plt.title("Mask")
+    plt.axis("off")
+
+    i += 1
+
+plt.tight_layout()
+plt.show()
+
+
+# STEP 12: Plot objects detected inside zone
+
+plt.figure(figsize=(14, 4))
+
+plt.plot(alarm_list, color="red")
+
+# Frame where simulated bag was introduced
+plt.axvline(
+    450, color="black",
+    linestyle="--", label="Bag placed"
+)
+
+plt.title("Objects in Zone per Frame")
+plt.xlabel("Frame")
+plt.legend()
+plt.show()
+
+# REMEMBER:
+# MOG2 = Mixture of Gaussians background subtraction.
+# history=300 controls background model history.
+# varThreshold=40 controls foreground sensitivity.
+# Larger varThreshold generally makes detection less sensitive.
+# detectShadows=True marks shadows as 127.
+# Threshold=200 removes shadow pixels.
+# First 60 frames used for background learning.
+# learningRate=0.0001 means very slow adaptation.
+# Stationary objects can eventually become background.
+# Opening removes noise.
+# Closing fills holes.
+# RETR_EXTERNAL retrieves outermost contours only.
+# CHAIN_APPROX_SIMPLE compresses redundant contour points.
+# contourArea() returns contour area.
+# boundingRect() returns (x,y,w,h).
+# drawContours(...,-1,...) draws all supplied contours.
+# pointPolygonTest(...,False) tests point location.
+# >=0 includes points on polygon boundary.
+# Intrusion = foot inside OR foreground overlap >30%.
+# Alarm triggers for any accepted object in zone.
+# Frame time = frame_number / fps.
+# Bag is simulated, not an actual detected bag class.
+# This detects foreground regions, not object identities.
+
+
+# ==========================================================
+# COMMON DISPLAY CODE
+# ==========================================================
+
+# Display grayscale or binary image:
+# plt.imshow(gray, cmap="gray")
+# plt.axis("off")
+# plt.show()
+
+# Display BGR color image in Matplotlib:
+# plt.imshow(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+# plt.axis("off")
+# plt.show()
+
+# If image is already RGB, do not convert again.
+
+# Display multiple images:
+#
+# images = [image_rgb, gray, blurred, edges]
+# titles = ["Original", "Gray", "Blurred", "Edges"]
+#
+# plt.figure(figsize=(12,8))
+#
+# for i in range(len(images)):
+#     plt.subplot(2,2,i+1)
+#     plt.imshow(images[i], cmap="gray")
+#     plt.title(titles[i])
+#     plt.axis("off")
+#
+# plt.tight_layout()
+# plt.show()
+
+
+# ==========================================================
+# LAST-MINUTE THEORY AND MCQ REVISION
+# ==========================================================
+
+# ---------------- WAVELETS ----------------
+#
+# CWT: continuous scaling and translation.
+# Morlet wavelet: oscillatory signal analysis.
+#
+# DWT: discrete scaling and translation.
+# Families: Haar, Daubechies, Symlet.
+# Applications: compression, denoising, feature extraction.
+#
+# WPT: extension of DWT with flexible subband decomposition.
+#
+# Inverse wavelet transform: signal/image reconstruction.
+#
+# Wavelets are useful for non-stationary signals.
+
+
+# ---------------- EDGE DETECTION ----------------
+#
+# Sobel X kernel:
+# [-1, 0, 1]
+# [-2, 0, 2]
+# [-1, 0, 1]
+#
+# Sobel Y kernel:
+# [-1,-2,-1]
+# [ 0, 0, 0]
+# [ 1, 2, 1]
+#
+# Magnitude = sqrt(Gx^2 + Gy^2).
+#
+# Sobel: first derivative, directional gradients.
+# Canny: thin, accurate and continuous edges.
+# LoG: second derivative and zero crossings.
+#
+# Gaussian smoothing reduces noise.
+# NMS thins edges.
+# Hysteresis connects valid weak edges.
+
+
+# ---------------- HOUGH TRANSFORM ----------------
+#
+# Introduced by Paul Hough in 1962.
+#
+# Main steps:
+# 1. Parameter space
+# 2. Voting
+# 3. Peak detection
+# 4. Back-transformation
+#
+# Manual line equation: y = m*x + b.
+# OpenCV line equation: rho = x*cos(theta) + y*sin(theta).
+#
+# Line parameter space = 2D.
+# Circle parameter space = 3D.
+#
+# HoughLines: infinite line parameters (rho,theta).
+# HoughLinesP: finite segments (x1,y1,x2,y2).
+# HoughCircles: (x,y,radius).
+#
+# Higher accumulator threshold generally means
+# fewer accepted detections.
+
+
+# ---------------- SIFT ----------------
+#
+# 1. Scale-space extrema detection using DoG.
+# 2. Keypoint localization using 3D quadratic fitting.
+# 3. Orientation assignment.
+# 4. Descriptor generation.
+# 5. Keypoint matching.
+# 6. Outlier rejection using RANSAC.
+# 7. Homography estimation.
+#
+# Extrema comparison = 26 neighbors.
+# Descriptor = 4*4*8 = 128 values.
+# Descriptor matrix = (N,128).
+# SIFT descriptors are normally float32.
+#
+# Scale invariance: scale-space detection.
+# Rotation invariance: orientation assignment.
+#
+# BFMatcher: direct descriptor comparison.
+# FLANN: approximate nearest-neighbor matching.
+# Lowe ratio test: reject ambiguous descriptor matches.
+# RANSAC: reject geometrically inconsistent matches.
+#
+# Homography: 3x3 matrix.
+# Minimum correspondences: 4 non-collinear point pairs.
+# RANSAC mask: 1=inlier, 0=outlier.
+
+
+# ==========================================================
+# IMPORTANT FUNCTION DIFFERENCES
+# ==========================================================
+
+# cv2.Sobel():
+# First-order directional gradients.
+
+# cv2.Laplacian():
+# Second-order derivative response.
+
+# cv2.Canny():
+# Binary edge map.
+
+# cv2.HoughLines():
+# Returns line parameters (rho,theta).
+
+# cv2.HoughLinesP():
+# Returns segment endpoints (x1,y1,x2,y2).
+
+# cv2.HoughCircles():
+# Returns circle center and radius.
+
+# cv2.SIFT_create():
+# Creates SIFT feature detector.
+
+# sift.detectAndCompute():
+# Returns keypoints and descriptors.
+
+# bf.knnMatch(...,k=2):
+# Finds two nearest descriptor matches.
+
+# cv2.findHomography():
+# Returns transformation matrix and inlier mask.
+
+# cv2.perspectiveTransform():
+# Transforms point coordinates.
+
+# cv2.warpPerspective():
+# Transforms entire image.
+
+# cv2.fillPoly():
+# Fills polygon region.
+
+# cv2.polylines():
+# Draws polygon outline.
+
+# cv2.pointPolygonTest():
+# Checks whether point is inside/outside polygon.
+
+# cv2.findContours():
+# Extracts object boundaries.
+
+# cv2.boundingRect():
+# Returns x,y,width,height.
+
+# cv2.distanceTransform():
+# Distance to nearest zero pixel.
+
+# cv2.addWeighted():
+# Combines two images using weighted addition.
+
+# pywt.wavedec():
+# Multilevel discrete wavelet decomposition.
+
+# pywt.waverec():
+# Inverse wavelet reconstruction.
+
+# np.diff():
+# Difference between consecutive array values.
+
+# np.median():
+# Median value.
+
+# np.polyfit(...,1):
+# Fits a straight line.
+
+# np.eye(3):
+# Creates 3x3 identity matrix.
+
+# np.count_nonzero():
+# Counts nonzero array elements.
+
+# np.where(condition)[0]:
+# Returns indices for a 1D condition.
+
+# cap.read():
+# Returns success flag and video frame.
+
+# out.write(frame):
+# Writes processed frame into output video.
+
+# cap.release(), out.release():
+# Release video resources.
+
+
+# ==========================================================
+# IMPORTANT TASK PARAMETERS
+# ==========================================================
+
+# TASK 1:
+# Canny = 50,150
+# Hough votes = 60
+# Angle tolerance = 2 degrees
+# Duplicate line tolerance = 3 pixels
+# Monitor aspect ratio = 1.2-2.2
+# Edge support >85%
+# ON brightness >80
+# Row grouping distance <60 pixels
+
+# TASK 2:
+# BFMatcher with NORM_L2
+# Lowe ratio = 0.75
+# Minimum matches/inliers = 12
+# RANSAC threshold = 5
+# Minimum box area = 1500
+# Expanded box factor = 1.1
+# PC ownership distance <300
+
+# TASK 3:
+# Wavelet = db4
+# Levels = 4
+# Readings = 1000
+# Soft thresholding
+# Anomaly threshold = 2*standard deviation
+
+# TASK 4:
+# FLANN algorithm=1, trees=5, checks=50
+# Lowe ratio = 0.7
+# Minimum matches/inliers = 10
+# RANSAC threshold = 5
+
+# TASK 5:
+# Resize = (1000,667)
+# Lowe ratio = 0.75
+# RANSAC threshold = 4
+# Middle image = reference
+# Crop validity threshold = 98%
+
+# TASK 6:
+# Canny = 50,150
+# Hough rho resolution = 2
+# Hough votes = 40
+# minLineLength = 30
+# maxLineGap = 150
+# Left slope < -0.5
+# Right slope > 0.5
+
+# TASK 7:
+# Median blur = 5
+# dp = 1.2
+# minDist = 25
+# param1 = 100
+# param2 = 30
+# Radius range = 12-40
+# Experiment param2 = 15,30,50
+
+# TASK 8:
+# MOG2 history = 300
+# varThreshold = 40
+# Warm-up = 60 frames
+# learningRate = 0.0001
+# Shadow removal threshold = 200
+# Opening kernel = 3x3
+# Closing kernel = 9x9
+# Minimum contour area = 350
+# Intrusion overlap >30%
+# Simulated bag starts at frame 450
+
+# ==========================================================
+# END OF CV LAB 06 CHEAT SHEET
+# ==========================================================
+
+# ----------------------------------------------- END LAB 6 -------------------------------------------------------------------------
 
 # ----------------------------------------------- LAB 7 -------------------------------------------------------------------------
 
@@ -5959,3 +10379,6 @@ def prepare_keras_annotations(train):
 # ============================================================
 #                    END OF LAB 08 CHEAT SHEET
 # ============================================================
+# ----------------------------------------------- END LAB 8 -------------------------------------------------------------------------
+# -----------------------------------------------  LAB 9 -------------------------------------------------------------------------
+# ----------------------------------------------- END LAB 9 -------------------------------------------------------------------------
