@@ -1,14 +1,92 @@
 pip install opencv-python numpy matplotlib scikit-image scipy PyWavelets Pillow
+pip install numpy pandas matplotlib scipy opencv-contrib-python torch torchvision scikit-learn pycolmap open3d kagglehub requests ultralytics tensorflow tensorflow-hub mediapipe==0.10.21 pillow
+
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 import scipy
 import pywt
-
 from scipy import ndimage
 from PIL import Image
 from skimage import feature, exposure
 from skimage.feature import hog, local_binary_pattern
+
+# Common libraries
+import cv2
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+
+# Built-in Python libraries (no pip install required)
+import os
+import glob
+import math
+import time
+import random
+import sqlite3
+import subprocess
+import shutil
+import zipfile
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from collections import Counter
+
+# LAB 7: Transformations, Calibration, SfM and MVS
+import pycolmap
+import open3d as o3d
+import requests
+from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+# LAB 8: R-CNN, Fast R-CNN, Faster R-CNN
+import kagglehub
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torchvision
+import torchvision.transforms as transforms
+import torchvision.transforms.functional as TF
+
+from torch.utils.data import Dataset, DataLoader
+from torchvision.models import resnet18, ResNet18_Weights
+from torchvision.ops import roi_pool, nms, batched_nms
+from sklearn.svm import LinearSVC
+from sklearn.linear_model import Ridge
+from sklearn.preprocessing import StandardScaler
+
+from torchvision.models.detection import (
+    fasterrcnn_mobilenet_v3_large_fpn,
+    FasterRCNN_MobileNet_V3_Large_FPN_Weights
+)
+
+from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
+
+# LAB 9: YOLO, SSD, RetinaNet, Pose Estimation
+from ultralytics import YOLO
+
+import tensorflow as tf
+import tensorflow_hub as hub
+import mediapipe as mp
+
+from torchvision.models.detection import (
+    ssd300_vgg16,
+    SSD300_VGG16_Weights,
+    retinanet_resnet50_fpn,
+    RetinaNet_ResNet50_FPN_Weights
+)
+
+# Additional image handling
+from PIL import Image
+
+# NOTES:
+# Based on our Lab 7-9 implementations and cheat sheets.
+# Original notebooks could not all be reopened for verification.
+# Only import libraries required by the particular question.
+# Do not install opencv-python alongside opencv-contrib-python.
+# Dense MVS additionally requires COLMAP CLI with CUDA support.
+# Manual's legacy Keras Faster R-CNN repository requires
+# a separate compatible TensorFlow/Keras environment.
 ----------------------------------------------- LAB 3 -------------------------------------------------------------------------
 image = cv2.imread("blueprint.jpg")
 h, w = image.shape[:2]
