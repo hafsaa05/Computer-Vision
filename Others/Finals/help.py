@@ -37,6 +37,832 @@ print("c:", M_fix[1, 0])
 print("d:", M_fix[1, 1])
 print("ty:", M_fix[1, 2])
 # ----------------------------------------------- END LAB 3 -------------------------------------------------------------------------
+
+# ------------------------------------------------ LAB 5 ----------------------------------------------------------------------------
+
+# ==========================================================
+# CV LAB 05: IMAGE SEGMENTATION
+# COMPLETE CODING CHEAT SHEET (TASKS 1-10)
+# ==========================================================
+
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+# ==========================================================
+# TASK 1: GLOBAL VS ADAPTIVE THRESHOLDING
+# Question: Apply different global thresholds and adaptive
+# thresholding on an image with uneven lighting.
+# ==========================================================
+
+img = cv2.imread("sudoku.png", cv2.IMREAD_GRAYSCALE)
+
+# Global thresholding: one threshold for entire image
+# Pixels > threshold become 255, otherwise 0
+
+_, g1 = cv2.threshold(img, 80, 255, cv2.THRESH_BINARY)
+_, g2 = cv2.threshold(img, 127, 255, cv2.THRESH_BINARY)
+_, g3 = cv2.threshold(img, 180, 255, cv2.THRESH_BINARY)
+
+# Adaptive thresholding: different local thresholds
+adaptive = cv2.adaptiveThreshold(
+    img,
+    255,                          # Maximum output value
+    cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+    cv2.THRESH_BINARY,
+    11,                           # Neighborhood: 11x11
+    2                             # Constant C
+)
+
+# REMEMBER:
+# Higher global threshold = fewer white pixels.
+# Adaptive thresholding works better for uneven lighting.
+# Local threshold = weighted local mean - C.
+
+
+# ==========================================================
+# TASK 2: ADAPTIVE THRESHOLDING PARAMETERS
+# Question: Experiment with different block sizes and C
+# values. Compare Mean and Gaussian thresholding.
+# ==========================================================
+
+img = cv2.imread("sudoku.png", cv2.IMREAD_GRAYSCALE)
+
+results = []
+titles = []
+
+# Experiment 1: Change block size, keep C fixed
+for b in [5, 15, 31]:
+
+    out = cv2.adaptiveThreshold(
+        img, 255,
+        cv2.ADAPTIVE_THRESH_MEAN_C,
+        cv2.THRESH_BINARY,
+        b, 2
+    )
+
+    results.append(out)
+    titles.append("Mean, Block = " + str(b))
+
+
+# Experiment 2: Change C, keep block size fixed
+for c in [2, 5, 10]:
+
+    out = cv2.adaptiveThreshold(
+        img, 255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY,
+        15, c
+    )
+
+    results.append(out)
+    titles.append("Gaussian, C = " + str(c))
+
+
+# REMEMBER:
+# Block size must be odd and greater than 1.
+# Small block = more sensitive to local variations.
+# Large block = less sensitive to local variations.
+# Mean: equal weight to all neighborhood pixels.
+# Gaussian: higher weight to nearby pixels.
+# Increasing C lowers threshold and produces more white
+# pixels when using THRESH_BINARY.
+
+
+# ==========================================================
+# TASK 3: OTSU THRESHOLDING AND CONTRAST
+# Question: Apply Otsu, plot histogram, change contrast
+# and apply Otsu again. Compare selected thresholds.
+# ==========================================================
+
+img = cv2.imread("water_coins.jpg", cv2.IMREAD_GRAYSCALE)
+
+# Otsu automatically calculates optimal global threshold
+t1, otsu1 = cv2.threshold(
+    img, 0, 255,
+    cv2.THRESH_BINARY + cv2.THRESH_OTSU
+)
+
+print("Original threshold:", t1)
+
+# Change contrast and brightness
+# Formula: new_pixel = abs(alpha * old_pixel + beta)
+changed = cv2.convertScaleAbs(
+    img,
+    alpha=1.5,       # Contrast
+    beta=20          # Brightness
+)
+
+# Apply Otsu on modified image
+t2, otsu2 = cv2.threshold(
+    changed, 0, 255,
+    cv2.THRESH_BINARY + cv2.THRESH_OTSU
+)
+
+print("New threshold:", t2)
+
+# Plot original histogram
+plt.hist(img.ravel(), 256, [0, 256])
+
+# Vertical red line at selected threshold
+plt.axvline(t1, color="red")
+plt.show()
+
+# Plot modified histogram
+plt.hist(changed.ravel(), 256, [0, 256])
+plt.axvline(t2, color="red")
+plt.show()
+
+# REMEMBER:
+# Otsu maximizes inter-class variance.
+# Best suited for bimodal histograms (two peaks).
+# Otsu is automatic but GLOBAL, not adaptive.
+# First return value = calculated threshold.
+# Second return value = binary image.
+# ravel() converts image into 1D array.
+# convertScaleAbs returns uint8 values within 0-255.
+# Notebook results: t1 = 162, t2 = 204.
+
+
+# ==========================================================
+# TASK 4: HSV COLOR-BASED SEGMENTATION
+# Question: Extract red objects using tight and wide
+# HSV ranges. Compare both masks.
+# ==========================================================
+
+img = cv2.imread("smarties.png")
+
+# Convert BGR to HSV color space
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+# HSV:
+# H = Hue (0-179)
+# S = Saturation (0-255)
+# V = Brightness (0-255)
+
+# Tight range: accepts limited shades of red
+tight_low = np.array([0, 200, 200])
+tight_high = np.array([5, 255, 255])
+
+mask_tight = cv2.inRange(hsv, tight_low, tight_high)
+
+# Wide range: accepts more variations of red
+wide_low = np.array([0, 100, 80])
+wide_high = np.array([10, 255, 255])
+
+mask_wide = cv2.inRange(hsv, wide_low, wide_high)
+
+# Extract selected pixels from original image
+extracted = cv2.bitwise_and(img, img, mask=mask_wide)
+
+# REMEMBER:
+# inRange returns a single-channel binary mask.
+# All 3 HSV channels must satisfy their ranges.
+# Mask = 255: Keep original pixel.
+# Mask = 0: Make pixel black.
+# Tight range may miss shadows and color variations.
+# Wide range captures more target pixels.
+# Red also occurs near the upper end of the hue range.
+# This particular implementation does not capture that.
+
+
+# ==========================================================
+# TASK 5: CANNY HYSTERESIS THRESHOLDING
+# Question: Keep low threshold fixed and increase high
+# threshold. Compare resulting edge maps.
+# ==========================================================
+
+img = cv2.imread("smarties.png", cv2.IMREAD_GRAYSCALE)
+
+# Reduce noise to avoid false edges
+blur = cv2.GaussianBlur(img, (5, 5), 0)
+
+# Low threshold fixed at 50
+e1 = cv2.Canny(blur, 50, 100)
+e2 = cv2.Canny(blur, 50, 150)
+e3 = cv2.Canny(blur, 50, 250)
+
+# REMEMBER:
+# Canny thresholds operate on gradient strength.
+# Above high threshold = strong edge.
+# Between thresholds = weak edge.
+# Below low threshold = rejected.
+# Weak edges connected to strong edges are retained.
+# Isolated weak edges are discarded.
+# Increasing high threshold generally detects fewer edges.
+# (5,5) = Gaussian kernel size.
+# 0 = Automatically calculate Gaussian sigma.
+# Best result in notebook: 50/150.
+
+
+# ==========================================================
+# TASK 6: REGION GROWING FROM SCRATCH
+# Question: Implement region growing and experiment with
+# different thresholds and seed points.
+# ==========================================================
+
+def region_grow(img, seed, threshold):
+
+    # Get grayscale image dimensions
+    h, w = img.shape
+
+    # Empty black mask, same size as original image
+    mask = np.zeros((h, w), np.uint8)
+
+    # Seed is (x,y), but image indexing is [y,x]
+    seed_value = int(img[seed[1], seed[0]])
+
+    # Stack stores pixels whose neighbors must be explored
+    stack = [seed]
+
+    # Accept starting seed pixel
+    mask[seed[1], seed[0]] = 255
+
+    # Continue until stack becomes empty
+    while stack:
+
+        # Remove last pixel from stack (LIFO)
+        x, y = stack.pop()
+
+        # Check four-connected neighbors:
+        # Left, right, top and bottom
+        for dx, dy in [(-1, 0), (1, 0),
+                       (0, -1), (0, 1)]:
+
+            # Coordinates of neighboring pixel
+            nx = x + dx
+            ny = y + dy
+
+            # Check image boundaries and whether pixel
+            # has already been accepted
+            if (0 <= nx < w and
+                0 <= ny < h and
+                mask[ny, nx] == 0):
+
+                # Compare neighbor with ORIGINAL seed value
+                # int() prevents uint8 subtraction problems
+                if abs(int(img[ny, nx]) -
+                       seed_value) <= threshold:
+
+                    # Accept pixel into segmented region
+                    mask[ny, nx] = 255
+
+                    # Explore this pixel's neighbors later
+                    stack.append((nx, ny))
+
+    return mask
+
+
+# Load grayscale image
+img = cv2.imread("brain.jpg", cv2.IMREAD_GRAYSCALE)
+
+h, w = img.shape
+
+# Two different seed locations
+seed_a = (w // 2, h // 2)
+seed_b = (w // 3, h // 3)
+
+# Same seed, different thresholds
+r1 = region_grow(img, seed_a, 10)
+r2 = region_grow(img, seed_a, 25)
+r3 = region_grow(img, seed_a, 40)
+
+# Different seed, same threshold
+r4 = region_grow(img, seed_b, 25)
+
+# REMEMBER:
+# Condition: abs(pixel - seed_value) <= threshold.
+# Low threshold = smaller, restrictive region.
+# High threshold = larger region, possible leakage.
+# Changing seed changes starting location and intensity.
+# Stack follows LIFO.
+# Only four neighbors, no diagonal neighbors.
+# Compare with ORIGINAL seed, not previous neighbor.
+# Output: connected binary region of shape (h,w).
+# Manual uses < threshold; task uses <= threshold.
+
+
+# ==========================================================
+# TASK 7: WATERSHED SEGMENTATION
+# Question: Separate touching coins, generate markers,
+# count foreground markers and highlight boundaries.
+# ==========================================================
+
+img = cv2.imread("water_coins.jpg")
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+# STEP 1: Inverse Otsu thresholding
+# Dark coins become white foreground
+_, thresh = cv2.threshold(
+    gray, 0, 255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+# STEP 2: Remove small noise using opening
+# Opening = erosion followed by dilation
+kernel = np.ones((3, 3), np.uint8)
+
+opening = cv2.morphologyEx(
+    thresh,
+    cv2.MORPH_OPEN,
+    kernel,
+    iterations=2
+)
+
+# STEP 3: Dilate foreground mask
+# Remaining black area is definite background
+sure_bg = cv2.dilate(
+    opening,
+    kernel,
+    iterations=3
+)
+
+# STEP 4: Distance transform
+# Each white pixel gets its distance to nearest black pixel
+# Coin centers have larger distance values
+dist = cv2.distanceTransform(
+    opening,
+    cv2.DIST_L2,     # Euclidean distance
+    5                # Mask size
+)
+
+# STEP 5: Sure foreground
+# Keep pixels above 70% of maximum distance
+# This helps obtain separate coin interiors
+_, sure_fg = cv2.threshold(
+    dist,
+    0.7 * dist.max(),
+    255,
+    0                # THRESH_BINARY
+)
+
+# Convert floating-point result to uint8
+sure_fg = np.uint8(sure_fg)
+
+# STEP 6: Unknown region
+# Region whose object membership is uncertain
+unknown = cv2.subtract(sure_bg, sure_fg)
+
+# STEP 7: Label connected foreground objects
+# Returns number of labels and labeled image
+count, markers = cv2.connectedComponents(sure_fg)
+
+# Initially background = 0
+# Shift labels so background becomes 1
+markers = markers + 1
+
+# Reserve label 0 for unknown regions
+markers[unknown == 255] = 0
+
+# Count initial foreground markers
+print("Foreground markers:", count - 1)
+
+# STEP 8: Apply watershed
+# Flood from markers until regions meet
+markers = cv2.watershed(img, markers)
+
+# STEP 9: Highlight final boundaries in red (BGR)
+result = img.copy()
+result[markers == -1] = [0, 0, 255]
+
+# Display final result
+plt.imshow(cv2.cvtColor(result, cv2.COLOR_BGR2RGB))
+plt.axis("off")
+plt.show()
+
+# REMEMBER:
+# Watershed treats image as a topographic surface.
+# Best used for separating touching objects.
+#
+# Marker labels:
+# -1 = Final watershed boundary
+#  0 = Unknown region before watershed
+#  1 = Background
+#  2 onwards = Foreground objects
+#
+# sure_fg must be uint8.
+# markers must be int32.
+# distance transform produces floating-point values.
+# connectedComponents includes background in count.
+# count - 1 estimates number of foreground objects.
+#
+# Manual: kernel 5x5, distance multiplier 0.2.
+# Task: kernel 3x3, distance multiplier 0.7.
+
+
+# ==========================================================
+# TASK 8: EFFECT OF DISTANCE THRESHOLD ON WATERSHED
+# Question: Repeat watershed with distance multipliers
+# 0.3, 0.5, 0.7 and 0.9. Compare marker counts.
+# ==========================================================
+
+# Same preprocessing as Task 7
+
+img = cv2.imread("water_coins.jpg")
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+_, thresh = cv2.threshold(
+    gray, 0, 255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+kernel = np.ones((3, 3), np.uint8)
+
+opening = cv2.morphologyEx(
+    thresh, cv2.MORPH_OPEN,
+    kernel, iterations=2
+)
+
+sure_bg = cv2.dilate(
+    opening, kernel, iterations=3
+)
+
+dist = cv2.distanceTransform(opening, cv2.DIST_L2, 5)
+
+results = []
+titles = []
+
+# Repeat watershed for different distance multipliers
+for v in [0.3, 0.5, 0.7, 0.9]:
+
+    # Only this threshold changes in each experiment
+    _, sure_fg = cv2.threshold(
+        dist, v * dist.max(), 255, 0
+    )
+
+    sure_fg = np.uint8(sure_fg)
+
+    # Find uncertain region
+    unknown = cv2.subtract(sure_bg, sure_fg)
+
+    # Label connected foreground regions
+    count, markers = cv2.connectedComponents(sure_fg)
+
+    markers = markers + 1
+    markers[unknown == 255] = 0
+
+    # Number of initial foreground markers
+    found = count - 1
+
+    # Apply watershed
+    markers = cv2.watershed(img, markers)
+
+    # Count unique foreground labels only
+    # Exclude boundary (-1), unknown (0), background (1)
+    regions = len(np.unique(markers[markers > 1]))
+
+    # Highlight boundaries
+    out = img.copy()
+    out[markers == -1] = [0, 0, 255]
+
+    results.append(
+        cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+    )
+
+    titles.append("Threshold = " + str(v))
+
+    print("Threshold:", v,
+          "Markers:", found,
+          "Regions:", regions)
+
+# REMEMBER:
+# 0.3 = Larger markers, may merge touching objects.
+# 0.5 = Better separation.
+# 0.7 = Smaller, reliable object interiors.
+# 0.9 = Very small markers, some objects may disappear.
+#
+# Increasing multiplier decreases sure foreground area.
+# Best range in notebook: 0.5-0.7.
+#
+# Task 8 is basically Task 7 inside a loop.
+
+
+# ==========================================================
+# TASK 9: K-MEANS IMAGE SEGMENTATION
+# Question: Apply K-Means using K=2,4,6 and compare
+# color simplification and visual details.
+# ==========================================================
+
+img = cv2.imread("dog.jpeg")
+
+# Convert image from (H,W,3) into (H*W,3)
+# Each row represents one pixel with 3 color values
+# -1 automatically calculates number of rows
+pixels = img.reshape((-1, 3))
+
+# OpenCV K-Means requires float32 input
+pixels = np.float32(pixels)
+
+# Stopping criteria:
+# Stop after 10 iterations OR sufficient convergence
+criteria = (
+    cv2.TERM_CRITERIA_EPS +
+    cv2.TERM_CRITERIA_MAX_ITER,
+    10,                 # Maximum iterations
+    1.0                 # Epsilon
+)
+
+results = []
+titles = []
+
+# Experiment with different cluster counts
+for k in [2, 4, 6]:
+
+    # K-Means returns compactness, labels and centers
+    _, labels, centers = cv2.kmeans(
+        pixels,                       # Input pixels
+        k,                            # Number of clusters
+        None,                         # No initial labels
+        criteria,                     # Stopping condition
+        10,                           # Number of attempts
+        cv2.KMEANS_RANDOM_CENTERS     # Random initialization
+    )
+
+    # Convert centroid colors back to uint8
+    centers = np.uint8(centers)
+
+    # Replace each pixel with its assigned centroid color
+    segmented = centers[labels.flatten()]
+
+    # Restore original image dimensions
+    segmented = segmented.reshape(img.shape)
+
+    results.append(
+        cv2.cvtColor(segmented, cv2.COLOR_BGR2RGB)
+    )
+
+    titles.append("K = " + str(k))
+
+    print("Cluster colors:", centers)
+
+
+# REMEMBER:
+# K-Means working:
+# 1. Initialize K centroids.
+# 2. Assign pixels to nearest centroid.
+# 3. Update centroids using mean of assigned pixels.
+# 4. Repeat until stopping condition is satisfied.
+#
+# Compactness = sum of squared distances to centroids.
+# Labels = cluster number assigned to each pixel.
+# Centers = representative cluster colors.
+#
+# Array shapes:
+# Original image    = (H,W,3)
+# pixels            = (H*W,3)
+# labels            = (H*W,1)
+# labels.flatten()  = (H*W,)
+# centers           = (K,3)
+# segmented image   = (H,W,3)
+#
+# K=2: Coarse segmentation, fewer details.
+# K=4: Balanced segmentation.
+# K=6: More colors and details.
+#
+# Output contains at most K representative colors.
+# Attempts and iterations are DIFFERENT.
+# Color-based K-Means ignores spatial location.
+#
+# Manual criteria: 100 iterations, epsilon=0.2.
+# Task criteria: 10 iterations, epsilon=1.0.
+
+
+# ==========================================================
+# TASK 10: COMPARISON OF SEGMENTATION TECHNIQUES
+# Question: Apply Otsu, HSV and K-Means on the same
+# image. Compare results, assumptions and limitations.
+# ==========================================================
+
+img = cv2.imread("smarties.png")
+
+# ---------------- METHOD 1: OTSU ----------------
+
+# Convert to grayscale because Otsu uses intensity
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+_, m1 = cv2.threshold(
+    gray, 0, 255,
+    cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+)
+
+# Output: Binary intensity-based segmentation
+
+
+# ---------------- METHOD 2: HSV -----------------
+
+# Convert to HSV because we want specific colors
+hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+
+# Extract red objects using HSV range
+m2 = cv2.inRange(
+    hsv,
+    np.array([0, 100, 80]),
+    np.array([10, 255, 255])
+)
+
+# Output: Binary color-based segmentation
+
+
+# ---------------- METHOD 3: K-MEANS -------------
+
+# Reshape and convert image pixels to float32
+pixels = np.float32(img.reshape((-1, 3)))
+
+criteria = (
+    cv2.TERM_CRITERIA_EPS +
+    cv2.TERM_CRITERIA_MAX_ITER,
+    10, 1.0
+)
+
+# Divide pixels into 4 color clusters
+_, labels, centers = cv2.kmeans(
+    pixels, 4, None, criteria,
+    10, cv2.KMEANS_RANDOM_CENTERS
+)
+
+# Convert centers back to image datatype
+centers = np.uint8(centers)
+
+# Replace pixels with centroid colors and restore shape
+m3 = centers[labels.flatten()].reshape(img.shape)
+
+# Convert BGR to RGB for Matplotlib
+m3 = cv2.cvtColor(m3, cv2.COLOR_BGR2RGB)
+
+# REMEMBER:
+#
+# OTSU:
+# Based on intensity.
+# Automatically selects global threshold.
+# Cannot distinguish colors with similar intensities.
+# Output: Binary mask.
+#
+# HSV:
+# Based on specified color range.
+# Best for extracting a particular color.
+# May miss shadows, reflections or color variations.
+# Output: Binary mask.
+#
+# K-MEANS:
+# Groups pixels based on color similarity.
+# Requires K to be specified.
+# Ignores spatial location in this implementation.
+# Output: Color segmented image.
+#
+# Best for extracting red Smarties: HSV thresholding.
+
+
+# ==========================================================
+# COMMON DISPLAY CODE
+# Use this for displaying multiple grayscale/binary images
+# Change images and titles according to the task.
+# ==========================================================
+
+# Example:
+# images = [img, g1, g2, g3, adaptive]
+# titles = ["Original", "80", "127", "180", "Adaptive"]
+
+# Uncomment after defining images and titles:
+#
+# plt.figure(figsize=(15, 5))
+#
+# for i in range(len(images)):
+#
+#     # One row, multiple columns, position i+1
+#     plt.subplot(1, len(images), i + 1)
+#
+#     plt.imshow(images[i], cmap="gray")
+#     plt.title(titles[i])
+#     plt.axis("off")
+#
+# plt.tight_layout()
+# plt.show()
+
+
+# Display a grayscale image:
+# plt.imshow(gray, cmap="gray")
+
+# Display a BGR color image correctly in Matplotlib:
+# plt.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+
+# Display using OpenCV:
+# cv2.imshow("Result", result)
+# cv2.waitKey(0)
+# cv2.destroyAllWindows()
+
+
+# ==========================================================
+# LAST-MINUTE THEORY / MCQ REVISION
+# ==========================================================
+
+# IMAGE SEGMENTATION:
+# Divide image into meaningful, non-overlapping regions
+# based on color, intensity or texture.
+
+# WHICH TECHNIQUE TO USE?
+#
+# Uniform lighting:
+# Global thresholding.
+#
+# Uneven lighting and shadows:
+# Adaptive thresholding.
+#
+# Bimodal histogram:
+# Otsu thresholding.
+#
+# Extract specific colored objects:
+# HSV color thresholding.
+#
+# Detect strong and connected weak edges:
+# Canny hysteresis thresholding.
+#
+# Detect object boundaries:
+# Edge detection.
+#
+# Expand connected region from starting pixel:
+# Region growing.
+#
+# Separate touching objects:
+# Watershed segmentation.
+#
+# Group similar pixel colors:
+# K-Means clustering.
+#
+# Complex segmentation with large datasets:
+# Deep learning-based segmentation.
+#
+# Object tracking and boundary refinement:
+# Active contours (Snakes).
+
+
+# ==========================================================
+# IMPORTANT CODING MCQ TRAPS
+# ==========================================================
+
+# cv2.threshold():
+# Returns threshold value AND binary image.
+
+# cv2.adaptiveThreshold():
+# Returns binary image only.
+
+# cv2.inRange():
+# Returns single-channel binary mask.
+
+# cv2.Canny():
+# Returns binary edge map.
+
+# THRESH_BINARY:
+# Pixel > T becomes 255, otherwise 0.
+
+# THRESH_BINARY_INV:
+# Pixel > T becomes 0, otherwise 255.
+
+# np.zeros_like():
+# Creates zero array of same shape.
+
+# np.ones((3,3), np.uint8):
+# Creates 3x3 kernel of ones.
+
+# stack.pop():
+# Removes last element (LIFO).
+
+# MORPH_OPEN:
+# Erosion followed by dilation.
+
+# DIST_L2:
+# Euclidean distance.
+
+# connectedComponents():
+# Returns label count (including background) and labels.
+
+# watershed():
+# Boundary pixels receive label -1.
+
+# reshape((-1,3)):
+# Converts color image into list of 3-channel pixels.
+
+# flatten():
+# Converts array into 1D array.
+
+# np.float32():
+# Required input datatype for cv2.kmeans().
+
+# np.uint8():
+# Standard 8-bit image datatype (0-255).
+
+# cv2.imread():
+# Loads color images in BGR format.
+
+# Matplotlib:
+# Expects RGB for color images.
+
+# ==========================================================
+# END OF LAB 05 CHEAT SHEET
+# ==========================================================
+
+# ----------------------------------------------- END LAB 5 -------------------------------------------------------------------------
+
 # ----------------------------------------------- LAB 7 -------------------------------------------------------------------------
 
 # =====================================================================
