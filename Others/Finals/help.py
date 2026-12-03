@@ -10381,4 +10381,3070 @@ def prepare_keras_annotations(train):
 # ============================================================
 # ----------------------------------------------- END LAB 8 -------------------------------------------------------------------------
 # -----------------------------------------------  LAB 9 -------------------------------------------------------------------------
+# ================================================================
+# COMPUTER VISION LAB 09 - COMPLETE CODING CHEAT SHEET
+# ================================================================
+#
+# CONTENTS (Search using Ctrl + F):
+#
+# PART A: LAB MANUAL
+# A1. Basic Webcam Capture
+# A2. YOLO Object Detection
+# A3. SSD using TensorFlow
+# A4. RetinaNet using PyTorch
+# A5. Zero-Shot Learning
+# A6. One-Shot Learning - Siamese Network
+# A7. Contrastive Loss
+# A8. Few-Shot Learning - Prototypical Network
+# A9. MediaPipe Pose Estimation
+#
+# PART B: LAB TASKS
+# Q1. YOLO Lab Asset Detection
+# Q2. YOLOv3, SSD300 and RetinaNet Implementation
+# Q3. Performance Evaluation and Comparison
+# Q4. Best Model for Different Scenarios
+# Q5. Real-Time Human Pose Estimation
+# Q5(a). Automatic Skeleton Drawing
+# Q5(b). Manual Skeleton Drawing
+# Q5(c). Joint Angle Calculation
+# Q5(d). Landmark Coordinates and CSV
+# Q5(e). Video Processing and Saving
+#
+# PART C: IMPORTANT FACTS, FORMULAS AND MCQ TRAPS
+#
+# IMPORTANT:
+# Run the required sections separately.
+# Q3 depends on Q2 functions and models.
+# Q4 depends on Q3 results.
+# Replace image/video paths with your actual paths.
+# Pretrained weights may require downloading on first use.
+# ================================================================
+
+
+# ================================================================
+# COMMON LIBRARIES
+# ================================================================
+
+# Install required libraries in terminal:
+# pip install ultralytics opencv-python torch torchvision
+# pip install numpy pandas matplotlib
+#
+# For manual's SSD implementation:
+# pip install tensorflow
+#
+# For manual's MediaPipe implementation:
+# Install a MediaPipe version supporting mp.solutions.pose.
+
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+import pandas as pd
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torchvision.transforms.functional as TF
+import time
+import math
+import os
+
+from ultralytics import YOLO
+
+# Automatically select GPU if available, otherwise CPU
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Create folder for saving output images and videos
+os.makedirs("outputs", exist_ok=True)
+
+
+# ================================================================
+# COMMON HELPER 1: DISPLAY IMAGE USING MATPLOTLIB
+# ================================================================
+
+def show_image(img, title="Image"):
+
+    # OpenCV uses BGR, Matplotlib uses RGB
+    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+    plt.imshow(rgb)
+    plt.title(title)
+    plt.axis("off")
+    plt.show()
+
+
+# ================================================================
+# COMMON HELPER 2: DRAW BOUNDING BOX AND LABEL
+# ================================================================
+
+def draw_label(img, box, text, color=(0, 255, 0)):
+
+    # Convert floating-point coordinates into integers
+    x1, y1, x2, y2 = map(int, box)
+
+    # Draw rectangle using top-left and bottom-right coordinates
+    # Parameters: image, start, end, BGR color, thickness
+    cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
+
+    # Display class name and confidence above bounding box
+    # Parameters: image, text, position, font, scale, color, thickness
+    cv2.putText(
+        img,
+        text,
+        (x1, max(y1 - 10, 15)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.5,
+        color,
+        2
+    )
+
+    return img
+
+
+# ################################################################
+#                    PART A: LAB MANUAL
+# ################################################################
+
+
+# ================================================================
+# A1. BASIC WEBCAM CAPTURE
+# ================================================================
+#
+# VideoCapture(0) = default webcam
+# VideoCapture(1) = another connected camera
+# VideoCapture("video.mp4") = recorded video
+#
+# cap.read() returns:
+# ret   = True if frame successfully captured
+# frame = captured image
+# ================================================================
+
+cap = cv2.VideoCapture(0)
+
+# Request webcam resolution
+cap.set(3, 640)  # Property 3 = frame width
+cap.set(4, 480)  # Property 4 = frame height
+
+while True:
+
+    # Read one frame
+    ret, frame = cap.read()
+
+    # Stop if frame cannot be captured
+    if not ret:
+        break
+
+    # Display current frame
+    cv2.imshow("Webcam", frame)
+
+    # Wait 1 millisecond; stop when q is pressed
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+# Release webcam resources
+cap.release()
+
+# Close all OpenCV windows
+cv2.destroyAllWindows()
+
+
+# ================================================================
+# A2. YOLO OBJECT DETECTION - MANUAL IMPLEMENTATION
+# ================================================================
+#
+# YOLO = You Only Look Once
+#
+# One-stage detector:
+# Predicts bounding boxes and classes in one forward pass.
+#
+# Output:
+# 1. Bounding box coordinates
+# 2. Class ID
+# 3. Confidence score
+#
+# YOLOv8n:
+# n = Nano, lightweight model
+# Pretrained on 80 COCO classes
+# ================================================================
+
+# Load pretrained model
+model = YOLO("yolov8n.pt")
+
+# Manual uses a local weights folder:
+# model = YOLO("yolo-Weights/yolov8n.pt")
+
+# Manual defines all 80 COCO class names manually.
+# model.names is a simpler and safer alternative.
+classNames = model.names
+
+# Open webcam
+cap = cv2.VideoCapture(0)
+
+cap.set(3, 640)
+cap.set(4, 480)
+
+while True:
+
+    success, img = cap.read()
+
+    if not success:
+        break
+
+    # stream=True returns a generator of prediction results
+    results = model(img, stream=True, verbose=False)
+
+    # Iterate over prediction results
+    for r in results:
+
+        # All bounding boxes detected in current frame
+        boxes = r.boxes
+
+        for box in boxes:
+
+            # xyxy = [xmin, ymin, xmax, ymax]
+            x1, y1, x2, y2 = map(int, box.xyxy[0])
+
+            # Confidence score between 0 and 1
+            score = float(box.conf[0])
+
+            # Manual rounds confidence upward to 2 decimal places
+            confidence = math.ceil(score * 100) / 100
+
+            # Extract numeric class ID
+            cls = int(box.cls[0])
+
+            # Convert class ID into class name
+            name = classNames[cls]
+
+            # Print detected object information
+            print("Confidence:", confidence)
+            print("Class name:", name)
+
+            # Draw bounding box
+            cv2.rectangle(
+                img,
+                (x1, y1),
+                (x2, y2),
+                (255, 0, 255),
+                3
+            )
+
+            # Display class and confidence
+            cv2.putText(
+                img,
+                f"{name} {confidence:.2f}",
+                (x1, max(y1 - 10, 15)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (255, 0, 0),
+                2
+            )
+
+    cv2.imshow("YOLO Detection", img)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+
+
+# ================================================================
+# A2(b). SHORTEST YOLO IMPLEMENTATION - AUTOMATIC DRAWING
+# ================================================================
+#
+# Use this if examiner only asks to detect and display objects.
+# result.plot() automatically draws bounding boxes and labels.
+# ================================================================
+
+model = YOLO("yolov8n.pt")
+
+img = cv2.imread("test.jpg")
+
+# conf=0.4 removes detections below confidence threshold
+result = model(img, conf=0.4, verbose=False)[0]
+
+# Automatically draw detections
+out = result.plot()
+
+show_image(out, "YOLO Detection")
+
+# Save detected image
+cv2.imwrite("outputs/yolo_detection.jpg", out)
+
+
+# ================================================================
+# A2(c). DETECT ONLY A PARTICULAR CLASS
+# ================================================================
+#
+# Useful for manual's car detection exercise.
+# COCO class ID 2 = car
+# classes=[2] filters existing classes.
+# It does NOT teach YOLO a new class.
+# ================================================================
+
+model = YOLO("yolov8n.pt")
+
+results = model.predict(
+    source="test_images/",  # Image, folder or video
+    classes=[2],           # Detect cars only
+    conf=0.4,              # Confidence threshold
+    save=True              # Save predictions
+)
+
+# For multiple existing COCO classes:
+# classes=[0, 1, 2]
+# 0 = person, 1 = bicycle, 2 = car
+
+# Manual also mentions helmet compliance monitoring.
+# Standard COCO YOLO does not have a helmet class.
+# A custom helmet detector or suitable open-vocabulary model
+# is required to detect helmets.
+
+
+# ================================================================
+# A3. SSD - SINGLE SHOT MULTIBOX DETECTOR
+# ================================================================
+#
+# SSD is a one-stage object detector.
+#
+# Uses:
+# - VGG16 or MobileNet backbone
+# - Multiple feature maps of different resolutions
+# - Default boxes (anchors)
+#
+# Predicts bounding boxes and class probabilities in one pass.
+#
+# MANUAL IMPLEMENTATION: TensorFlow SavedModel
+# ================================================================
+
+import tensorflow as tf
+
+# Load downloaded pretrained SSD MobileNetV2 SavedModel
+# This folder must exist on your computer
+detector = tf.saved_model.load(
+    "ssd_mobilenet_v2_fpnlite_320x320/saved_model"
+)
+
+# Read image
+img = cv2.imread("test.jpg")
+
+# Convert BGR to RGB for correct model input
+# This conversion is added to the manual's original code.
+rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+# Convert image into TensorFlow tensor
+# [rgb] adds batch dimension
+# Shape: (1, H, W, 3)
+input_tensor = tf.convert_to_tensor([rgb])
+
+# Perform object detection
+detections = detector(input_tensor)
+
+# Print predicted class IDs
+print(detections["detection_classes"])
+
+# Other common output fields
+print(detections["detection_boxes"])
+print(detections["detection_scores"])
+print(detections["num_detections"])
+
+# TensorFlow detection_boxes commonly use normalized coordinates:
+# [ymin, xmin, ymax, xmax]
+#
+# Unlike YOLO's pixel coordinates:
+# [xmin, ymin, xmax, ymax]
+
+
+# ================================================================
+# A4. RETINANET - MANUAL IMPLEMENTATION
+# ================================================================
+#
+# Developed by Facebook AI Research (FAIR) in 2017.
+#
+# Uses:
+# - ResNet backbone
+# - Feature Pyramid Network (FPN)
+# - Focal Loss
+#
+# FPN helps detect objects at different scales.
+# Focal Loss reduces the contribution of easy examples
+# and focuses training on difficult examples.
+#
+# Addresses foreground/background class imbalance.
+# ================================================================
+
+from torchvision.models.detection import retinanet_resnet50_fpn
+
+# Original manual syntax (older Torchvision versions):
+# retina_model = retinanet_resnet50_fpn(pretrained=True)
+
+# Modern equivalent:
+from torchvision.models.detection import RetinaNet_ResNet50_FPN_Weights
+
+retina_weights = RetinaNet_ResNet50_FPN_Weights.DEFAULT
+
+retina_model = retinanet_resnet50_fpn(
+    weights=retina_weights
+)
+
+# Set model to evaluation mode
+retina_model.eval()
+
+print("RetinaNet model loaded successfully!")
+
+# Complete RetinaNet detection implementation is in Q2.
+
+
+# ================================================================
+# A5. ZERO-SHOT LEARNING (ZSL)
+# ================================================================
+#
+# Zero-shot = 0 training examples of a new class.
+#
+# Uses semantic descriptions, attributes or text embeddings.
+#
+# Example:
+# Recognize zebra using information about stripes and appearance.
+#
+# IMPORTANT CORRECTION TO MANUAL:
+#
+# The manual uses standard YOLOv8n with:
+# model.predict(source="test_images/",
+#               classes=[0, 1, 2],
+#               names=["dog", "cat", "zebra"],
+#               show=True)
+#
+# This is not genuine zero-shot detection.
+# Standard YOLOv8n has fixed trained classes.
+# classes=[...] only filters existing class IDs.
+# Renaming classes cannot teach a model new objects.
+#
+# Correct open-vocabulary alternative: YOLO-World
+# ================================================================
+
+from ultralytics import YOLO
+
+# Load open-vocabulary object detection model
+world_model = YOLO("yolov8s-world.pt")
+
+# Specify objects using text prompts
+world_model.set_classes(["dog", "cat", "zebra", "helmet"])
+
+# Detect requested objects
+results = world_model.predict(
+    source="test.jpg",
+    conf=0.3
+)
+
+# Display predictions
+results[0].show()
+
+# No class-specific retraining is performed here.
+# This demonstrates text-conditioned detection.
+
+
+# ================================================================
+# A6. ONE-SHOT LEARNING - SIAMESE NETWORK
+# ================================================================
+#
+# One-shot = one reference example per new class.
+#
+# Siamese Network:
+# - Takes two images as input
+# - Both images pass through the SAME network
+# - Network branches share weights
+# - Generates embeddings for both images
+# - Compares embeddings to measure similarity
+#
+# Input shape: (Batch, 3, 32, 32)
+# Output shape: (Batch, 64)
+# ================================================================
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class SiameseNet(nn.Module):
+
+    def __init__(self):
+
+        # Initialize parent PyTorch class
+        super(SiameseNet, self).__init__()
+
+        # CNN for feature extraction
+        self.conv = nn.Sequential(
+
+            # Input: 3 channels
+            # Output: 16 channels
+            # Kernel size: 3x3
+            # Spatial size: 32x32 -> 30x30
+            nn.Conv2d(3, 16, 3),
+
+            # Introduce non-linearity
+            nn.ReLU(),
+
+            # Reduce spatial dimensions by half
+            # 30x30 -> 15x15
+            nn.MaxPool2d(2),
+
+            # 16 input channels -> 32 output channels
+            # 15x15 -> 13x13
+            nn.Conv2d(16, 32, 3),
+
+            nn.ReLU(),
+
+            # 13x13 -> 6x6
+            nn.MaxPool2d(2)
+        )
+
+        # Fully connected layers generate embedding
+        self.fc = nn.Sequential(
+
+            # Flattened features = 32 * 6 * 6 = 1152
+            nn.Linear(32 * 6 * 6, 128),
+
+            nn.ReLU(),
+
+            # Final embedding has 64 features
+            nn.Linear(128, 64)
+        )
+
+    # Process one image through shared network
+    def forward_one(self, x):
+
+        # Extract CNN features
+        x = self.conv(x)
+
+        # Flatten while preserving batch dimension
+        # (B, 32, 6, 6) -> (B, 1152)
+        x = x.view(x.size(0), -1)
+
+        # Generate 64-dimensional embedding
+        x = self.fc(x)
+
+        return x
+
+    # Process both input images
+    def forward(self, input1, input2):
+
+        # SAME network used for both inputs
+        out1 = self.forward_one(input1)
+        out2 = self.forward_one(input2)
+
+        return out1, out2
+
+
+# Example usage
+siamese = SiameseNet()
+
+# Two example image tensors
+# Shape: batch size, channels, height, width
+image1 = torch.rand(1, 3, 32, 32)
+image2 = torch.rand(1, 3, 32, 32)
+
+# Generate embeddings
+out1, out2 = siamese(image1, image2)
+
+print(out1.shape)  # torch.Size([1, 64])
+print(out2.shape)  # torch.Size([1, 64])
+
+# IMPORTANT:
+# These are randomly initialized embeddings.
+# Meaningful similarity requires training the network.
+
+
+# ================================================================
+# A7. CONTRASTIVE LOSS - SIAMESE NETWORK
+# ================================================================
+#
+# Purpose:
+# Bring similar image embeddings closer.
+# Push dissimilar image embeddings apart.
+#
+# MANUAL'S LABEL CONVENTION:
+# label = 0 means SIMILAR
+# label = 1 means DISSIMILAR
+#
+# D = Euclidean distance between embeddings
+# m = margin
+#
+# Loss = (1-y)*D^2 + y*max(0, m-D)^2
+#
+# Similar pair:
+# Loss = D^2
+# Smaller distance gives smaller loss.
+#
+# Dissimilar pair:
+# Loss = max(0, margin-D)^2
+# No penalty once distance reaches margin.
+# ================================================================
+
+def contrastive_loss(out1, out2, label, margin=1.0):
+
+    # Euclidean distance between two embeddings
+    dist = F.pairwise_distance(out1, out2)
+
+    # Similar pairs: minimize distance
+    similar_loss = (1 - label) * torch.pow(dist, 2)
+
+    # Dissimilar pairs: maintain minimum separation
+    dissimilar_loss = label * torch.pow(
+        torch.clamp(margin - dist, min=0.0),
+        2
+    )
+
+    # Combine both losses
+    loss = similar_loss + dissimilar_loss
+
+    # Average loss across batch
+    return loss.mean()
+
+
+# Example: similar image pair
+label = torch.tensor([0.0])
+
+loss = contrastive_loss(out1, out2, label)
+
+print("Contrastive loss:", loss.item())
+
+
+# OPTIONAL: One training step
+# Use real labeled image pairs for actual training.
+
+optimizer = torch.optim.Adam(siamese.parameters(), lr=0.001)
+
+# Clear previous gradients
+optimizer.zero_grad()
+
+# Forward pass
+out1, out2 = siamese(image1, image2)
+
+# Calculate loss
+loss = contrastive_loss(out1, out2, label)
+
+# Calculate gradients
+loss.backward()
+
+# Update model weights
+optimizer.step()
+
+
+# ================================================================
+# A8. FEW-SHOT LEARNING - PROTOTYPICAL NETWORK
+# ================================================================
+#
+# Few-shot = small number of examples per new class.
+# Manual mentions approximately 2-50 examples per class.
+#
+# Often uses:
+# - Transfer learning
+# - Meta-learning
+# - Prototypical Networks
+# - MAML
+#
+# Prototype = mean embedding of all support samples of a class.
+#
+# Support set = labeled examples of classes.
+# Query = new sample to classify.
+#
+# Manual uses COSINE SIMILARITY for classification.
+# Higher cosine similarity = more similar.
+# Therefore use argmax().
+# ================================================================
+
+def compute_prototypes(features, labels):
+
+    # Get unique class labels
+    classes = torch.unique(labels)
+
+    prototypes = []
+
+    for cls in classes:
+
+        # Select embeddings belonging to current class
+        cls_feats = features[labels == cls]
+
+        # Average across samples
+        # dim=0 means average along sample dimension
+        prototype = cls_feats.mean(dim=0)
+
+        prototypes.append(prototype)
+
+    # Convert list of prototypes into tensor
+    # Shape: (number_of_classes, embedding_dimension)
+    return torch.stack(prototypes)
+
+
+def classify_query(query_feat, prototypes):
+
+    # unsqueeze(0) adds a sample dimension
+    # Example: (64,) -> (1, 64)
+
+    # Compare query against every class prototype
+    sims = F.cosine_similarity(
+        query_feat.unsqueeze(0),
+        prototypes
+    )
+
+    # Highest cosine similarity is best
+    pred_class = sims.argmax()
+
+    return pred_class
+
+
+# Example embeddings of 4 support samples
+features = torch.tensor([
+    [1.0, 1.0],
+    [1.0, 2.0],
+    [5.0, 1.0],
+    [6.0, 1.0]
+])
+
+# Two examples from each class
+labels = torch.tensor([0, 0, 1, 1])
+
+# Compute class prototypes
+prototypes = compute_prototypes(features, labels)
+
+print("Prototypes:", prototypes)
+
+# New query embedding
+query = torch.tensor([1.0, 1.5])
+
+# Find most similar prototype
+pred_index = classify_query(query, prototypes)
+
+# Convert prototype index to actual class label
+classes = torch.unique(labels)
+pred_label = classes[pred_index]
+
+print("Predicted class:", pred_label.item())
+
+
+# ================================================================
+# A8(b). ALTERNATIVE: EUCLIDEAN DISTANCE CLASSIFICATION
+# ================================================================
+#
+# Not the manual's exact implementation.
+# Useful if exam specifically asks for distance-based prototypes.
+#
+# Cosine similarity -> highest value -> argmax()
+# Euclidean distance -> smallest value -> argmin()
+# ================================================================
+
+def classify_euclidean(query_features, prototypes):
+
+    # Shape:
+    # Query features: (Q, D)
+    # Prototypes:     (C, D)
+    # Distances:      (Q, C)
+
+    distances = torch.cdist(query_features, prototypes)
+
+    # Select closest prototype for each query
+    return distances.argmin(dim=1)
+
+
+pred_indices = classify_euclidean(
+    query.unsqueeze(0),
+    prototypes
+)
+
+print("Predicted class:", classes[pred_indices])
+
+
+# ================================================================
+# A9. POSE ESTIMATION USING MEDIAPIPE - MANUAL CODE
+# ================================================================
+#
+# Pose estimation detects body joints/keypoints.
+#
+# 2D pose: x, y
+# 3D pose: x, y, z
+#
+# MediaPipe Pose detects 33 body landmarks.
+#
+# Applications:
+# Fitness tracking, gesture recognition, sports analysis.
+#
+# IMPORTANT:
+# This is the older MediaPipe Solutions API used in manual.
+# Requires a compatible MediaPipe version.
+# ================================================================
+
+import mediapipe as mp
+
+# Access pose estimation module
+mp_pose = mp.solutions.pose
+
+# True means treat every input as an independent static image
+pose = mp_pose.Pose(static_image_mode=True)
+
+# Drawing utilities for landmarks and skeleton
+mp_drawing = mp.solutions.drawing_utils
+
+# Read image
+image = cv2.imread("person.jpg")
+
+# MediaPipe expects RGB image
+image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+# Detect pose landmarks
+results = pose.process(image_rgb)
+
+# Check whether pose was detected
+if results.pose_landmarks:
+
+    # Draw landmarks and connections between landmarks
+    mp_drawing.draw_landmarks(
+        image,
+        results.pose_landmarks,
+        mp_pose.POSE_CONNECTIONS
+    )
+
+cv2.imshow("Pose Estimation", image)
+
+# Wait until any key is pressed
+cv2.waitKey(0)
+
+cv2.destroyAllWindows()
+
+pose.close()
+
+
+# ================================================================
+# A9(b). MEDIAPIPE REAL-TIME WEBCAM POSE ESTIMATION
+# ================================================================
+#
+# Extension of manual's static image implementation.
+# static_image_mode=False enables video tracking behavior.
+# ================================================================
+
+mp_pose = mp.solutions.pose
+mp_drawing = mp.solutions.drawing_utils
+
+pose = mp_pose.Pose(
+    static_image_mode=False,
+    min_detection_confidence=0.5,
+    min_tracking_confidence=0.5
+)
+
+cap = cv2.VideoCapture(0)
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Convert to RGB
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+    # Detect landmarks
+    results = pose.process(rgb)
+
+    if results.pose_landmarks:
+
+        # Draw skeleton
+        mp_drawing.draw_landmarks(
+            frame,
+            results.pose_landmarks,
+            mp_pose.POSE_CONNECTIONS
+        )
+
+        # Example: get left shoulder landmark
+        # MediaPipe index 11 = left shoulder
+        landmark = results.pose_landmarks.landmark[11]
+
+        # Normalized landmark coordinates
+        print(landmark.x, landmark.y, landmark.z)
+
+        # Convert normalized x,y into pixel coordinates
+        h, w = frame.shape[:2]
+
+        x = int(landmark.x * w)
+        y = int(landmark.y * h)
+
+        print("Pixel coordinates:", x, y)
+
+    cv2.imshow("MediaPipe Pose", frame)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+pose.close()
+cv2.destroyAllWindows()
+
+
+# ################################################################
+#                    PART B: LAB TASKS
+# ################################################################
+
+
+# ================================================================
+# Q1. DETECT LAB ASSETS USING YOLO
+# ================================================================
+#
+# Objective:
+# Detect lab assets such as laptops, keyboards, mouse, chairs etc.
+#
+# Lab assets = green bounding boxes
+# Other objects = grey bounding boxes
+#
+# Also count number of detected lab assets.
+#
+# Notebook uses static images.
+# Webcam implementation is also included for actual task.
+# ================================================================
+
+model = YOLO("yolov8n.pt")
+
+# These objects belong to pretrained COCO classes
+LAB_ASSETS = [
+    "laptop",
+    "keyboard",
+    "mouse",
+    "tv",
+    "chair",
+    "cell phone",
+    "bottle",
+    "book",
+    "cup",
+    "backpack",
+    "clock",
+    "remote"
+]
+
+# OpenCV uses BGR colors
+ASSET_COLOR = (0, 220, 0)       # Green
+OTHER_COLOR = (180, 180, 180)   # Grey
+
+
+def detect_lab_assets(img, conf=0.3):
+
+    # Copy image so original remains unchanged
+    out = img.copy()
+
+    # Dictionary for counting lab assets
+    counts = {}
+
+    # Perform object detection
+    result = model(img, conf=conf, verbose=False)[0]
+
+    # Process every detected object
+    for box in result.boxes:
+
+        # Class ID -> class name
+        label = model.names[int(box.cls[0])]
+
+        # Confidence score
+        score = float(box.conf[0])
+
+        # Bounding box coordinates
+        coords = box.xyxy[0].tolist()
+
+        # Check whether detected object is a lab asset
+        if label in LAB_ASSETS:
+
+            color = ASSET_COLOR
+
+            # If label does not exist, start from zero
+            # Then increase count by one
+            counts[label] = counts.get(label, 0) + 1
+
+        else:
+
+            color = OTHER_COLOR
+
+        # Draw bounding box, class name and confidence
+        draw_label(
+            out,
+            coords,
+            f"{label} {score:.2f}",
+            color
+        )
+
+    return out, counts
+
+
+# ================================================================
+# Q1(a). DETECT LAB ASSETS IN STATIC IMAGES
+# ================================================================
+
+LAB_IMAGES = [
+    "images/office.jpg",
+    "images/desk.jpg",
+    "images/meeting_room.jpg"
+]
+
+for path in LAB_IMAGES:
+
+    # Read image
+    img = cv2.imread(path)
+
+    # Skip if image does not exist
+    if img is None:
+        continue
+
+    # Detect assets
+    out, counts = detect_lab_assets(img)
+
+    # Print individual asset counts
+    print("Asset counts:", counts)
+
+    # Total number of detected lab assets
+    print("Total assets:", sum(counts.values()))
+
+    # Extract filename from path
+    name = os.path.basename(path)
+
+    # Save result
+    cv2.imwrite(f"outputs/task1_{name}", out)
+
+    # Display result
+    show_image(out, name)
+
+
+# ================================================================
+# Q1(b). REAL-TIME LAB ASSET DETECTION USING WEBCAM
+# ================================================================
+#
+# Main task implementation for live webcam detection.
+# ================================================================
+
+cap = cv2.VideoCapture(0)
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Detect lab assets in current frame
+    out, counts = detect_lab_assets(frame)
+
+    # Calculate total number of lab assets in current frame
+    total = sum(counts.values())
+
+    # Display total count
+    cv2.putText(
+        out,
+        f"Lab assets: {total}",
+        (10, 30),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.8,
+        (0, 255, 0),
+        2
+    )
+
+    cv2.imshow("Live Lab Asset Detection", out)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+
+# NOTE:
+# counts represents objects in the CURRENT frame.
+# It does not count unique objects across an entire video.
+# Unique counting would require object tracking.
+
+
+# ================================================================
+# Q2. IMPLEMENT YOLOv3, SSD300 AND RETINANET
+# ================================================================
+#
+# All three are ONE-STAGE object detectors.
+#
+# YOLOv3:
+# Original architecture uses Darknet-53 and 3 detection scales.
+# Notebook uses yolov3u.pt, an updated Ultralytics variant.
+#
+# SSD300:
+# VGG16 backbone, default boxes, 300x300 input.
+#
+# RetinaNet:
+# ResNet50 backbone, FPN, Focal Loss.
+#
+# All models are pretrained.
+# No training required for this task.
+# ================================================================
+
+
+# ================================================================
+# Q2(a). LOAD ALL THREE PRETRAINED MODELS
+# ================================================================
+
+from torchvision.models.detection import (
+    ssd300_vgg16,
+    SSD300_VGG16_Weights,
+    retinanet_resnet50_fpn,
+    RetinaNet_ResNet50_FPN_Weights
+)
+
+# Same confidence threshold for comparison
+CONF = 0.4
+
+# Select CPU or GPU
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+# Load YOLOv3u
+yolov3 = YOLO("yolov3u.pt")
+
+# Load pretrained SSD300
+ssd_weights = SSD300_VGG16_Weights.DEFAULT
+
+ssd = ssd300_vgg16(
+    weights=ssd_weights
+).to(DEVICE).eval()
+
+# Load pretrained RetinaNet
+retina_weights = RetinaNet_ResNet50_FPN_Weights.DEFAULT
+
+retinanet = retinanet_resnet50_fpn(
+    weights=retina_weights
+).to(DEVICE).eval()
+
+# .to(DEVICE) moves model to CPU or GPU.
+# .eval() sets evaluation behavior.
+# weights=DEFAULT loads pretrained model weights.
+
+print("All models loaded successfully")
+
+
+# ================================================================
+# Q2(b). YOLOv3 DETECTION FUNCTION
+# ================================================================
+#
+# Every detector returns the same format:
+# [(class_name, confidence, bounding_box), ...]
+#
+# Example:
+# [("person", 0.95, [10, 20, 150, 300])]
+# ================================================================
+
+def detect_yolov3(img, conf=CONF):
+
+    # YOLO accepts OpenCV BGR image directly
+    # Internal preprocessing is handled by Ultralytics
+    result = yolov3(
+        img,
+        conf=conf,
+        device=DEVICE,
+        verbose=False
+    )[0]
+
+    detections = []
+
+    for b in result.boxes:
+
+        # Class name
+        name = yolov3.names[int(b.cls[0])]
+
+        # Confidence score
+        score = float(b.conf[0])
+
+        # Convert bounding box tensor to Python list
+        box = b.xyxy[0].tolist()
+
+        # Store prediction
+        detections.append((name, score, box))
+
+    return detections
+
+
+# ================================================================
+# Q2(c). SSD AND RETINANET DETECTION FUNCTION
+# ================================================================
+#
+# Both are Torchvision models.
+# Therefore same detection function can be reused.
+#
+# Torchvision expects:
+# RGB image tensor
+# Shape: (C, H, W)
+# Pixel values: 0 to 1
+#
+# @torch.no_grad() disables gradient calculation.
+# Saves memory during inference.
+# ================================================================
+
+@torch.no_grad()
+def detect_torchvision(model, categories, img, conf=CONF):
+
+    # Convert OpenCV BGR image into RGB
+    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+    # Convert NumPy image into PyTorch tensor
+    # HWC -> CHW
+    # uint8 values 0-255 -> float values 0-1
+    tensor = TF.to_tensor(rgb).to(DEVICE)
+
+    # Model expects a list of image tensors
+    # [0] selects prediction for first image
+    out = model([tensor])[0]
+
+    detections = []
+
+    # Extract corresponding box, class ID and confidence
+    for box, label, score in zip(
+        out["boxes"],
+        out["labels"],
+        out["scores"]
+    ):
+
+        # Keep predictions above confidence threshold
+        if score >= conf:
+
+            # Convert class ID into class name
+            name = categories[int(label)]
+
+            # Convert confidence tensor to float
+            score = float(score)
+
+            # Convert bounding box tensor to list
+            box = box.tolist()
+
+            detections.append((name, score, box))
+
+    return detections
+
+
+# ================================================================
+# Q2(d). RUN EACH MODEL INDIVIDUALLY
+# ================================================================
+
+img = cv2.imread("images/street.jpg")
+
+# YOLOv3 detection
+yolo_dets = detect_yolov3(img)
+
+# SSD detection
+ssd_dets = detect_torchvision(
+    ssd,
+    ssd_weights.meta["categories"],
+    img
+)
+
+# RetinaNet detection
+retina_dets = detect_torchvision(
+    retinanet,
+    retina_weights.meta["categories"],
+    img
+)
+
+# meta["categories"] contains class names corresponding
+# to the pretrained model's class IDs.
+
+print("YOLO:", yolo_dets)
+print("SSD:", ssd_dets)
+print("RetinaNet:", retina_dets)
+
+
+# ================================================================
+# Q2(e). COMMON FUNCTION TO DRAW DETECTIONS
+# ================================================================
+
+def draw_detections(img, detections, color=(0, 255, 0)):
+
+    # Preserve original image
+    out = img.copy()
+
+    # Every detection has name, score and box
+    for name, score, box in detections:
+
+        draw_label(
+            out,
+            box,
+            f"{name} {score:.2f}",
+            color
+        )
+
+    return out
+
+
+# Draw results of all three models
+yolo_out = draw_detections(img, yolo_dets, (0, 255, 0))
+
+ssd_out = draw_detections(img, ssd_dets, (255, 0, 0))
+
+retina_out = draw_detections(img, retina_dets, (0, 0, 255))
+
+# Display all three results
+outputs = [yolo_out, ssd_out, retina_out]
+
+titles = ["YOLOv3", "SSD300", "RetinaNet"]
+
+plt.figure(figsize=(15, 5))
+
+for i in range(3):
+
+    # 1 row, 3 columns, current subplot
+    plt.subplot(1, 3, i + 1)
+
+    plt.imshow(
+        cv2.cvtColor(outputs[i], cv2.COLOR_BGR2RGB)
+    )
+
+    plt.title(titles[i])
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+
+# ================================================================
+# Q2(f). RUN ALL MODELS ON MULTIPLE TEST IMAGES
+# ================================================================
+#
+# Same images and confidence threshold for all models.
+#
+# lambda = short anonymous function.
+# Used so all detectors can be called as detect(img).
+# ================================================================
+
+DETECTORS = {
+
+    "YOLOv3": detect_yolov3,
+
+    "SSD300": lambda img, conf=CONF: detect_torchvision(
+        ssd,
+        ssd_weights.meta["categories"],
+        img,
+        conf
+    ),
+
+    "RetinaNet": lambda img, conf=CONF: detect_torchvision(
+        retinanet,
+        retina_weights.meta["categories"],
+        img,
+        conf
+    )
+}
+
+# Same test images for every model
+TEST_IMAGES = {
+    "street": "images/street.jpg",
+    "parking": "images/parking.jpg",
+    "kite": "images/kite.jpg",
+    "bus": "images/bus.jpg"
+}
+
+# Read all images
+images = {}
+
+for name, path in TEST_IMAGES.items():
+
+    img = cv2.imread(path)
+
+    if img is not None:
+        images[name] = img
+
+# Ensure at least one image was loaded
+assert images, "No test images found"
+
+# Different colors for each model
+COLORS = {
+    "YOLOv3": (0, 220, 255),
+    "SSD300": (255, 160, 60),
+    "RetinaNet": (120, 255, 120)
+}
+
+# Process each image
+for img_name, img in images.items():
+
+    plt.figure(figsize=(18, 6))
+
+    # Run all three models on current image
+    for i, (model_name, detect) in enumerate(
+        DETECTORS.items(), start=1
+    ):
+
+        # Detect objects
+        dets = detect(img)
+
+        # Draw predictions
+        out = draw_detections(
+            img,
+            dets,
+            COLORS[model_name]
+        )
+
+        # Save output image
+        cv2.imwrite(
+            f"outputs/task2_{img_name}_{model_name}.jpg",
+            out
+        )
+
+        # Display output
+        plt.subplot(1, 3, i)
+
+        plt.imshow(
+            cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+        )
+
+        plt.title(f"{model_name}: {len(dets)} objects")
+        plt.axis("off")
+
+    plt.suptitle(img_name)
+    plt.tight_layout()
+    plt.show()
+
+
+# ================================================================
+# Q3. PERFORMANCE EVALUATION
+# ================================================================
+#
+# Evaluate:
+# 1. Number of model parameters
+# 2. Estimated model size
+# 3. Inference time
+# 4. FPS
+# 5. Average confidence
+# 6. Number of detected objects
+# 7. Number of small detected boxes
+# 8. Average confidence per class
+#
+# Requires Q2 models, DETECTORS and images.
+#
+# IMPORTANT:
+# Confidence is NOT detection accuracy.
+# Actual accuracy requires ground-truth annotations.
+# ================================================================
+
+
+# ================================================================
+# Q3(a). COUNT PARAMETERS AND ESTIMATE MODEL SIZE
+# ================================================================
+
+def count_params(model):
+
+    # numel() returns number of elements in a tensor
+    # Sum elements of all parameter tensors
+    return sum(p.numel() for p in model.parameters())
+
+
+# Example: count SSD parameters
+params = count_params(ssd)
+
+# Convert parameter count into millions
+params_million = params / 1e6
+
+# Each Float32 parameter occupies 4 bytes
+# Divide by 1024^2 to convert bytes into MiB
+# Notebook labels this value as MB.
+size_mb = params * 4 / 1024**2
+
+print("Parameters:", params_million, "Million")
+print("Estimated parameter size:", size_mb, "MB")
+
+# IMPORTANT:
+# This estimates parameter storage assuming Float32.
+# It is NOT exact saved file size or total runtime memory.
+
+
+# ================================================================
+# Q3(b). MEASURE INFERENCE TIME AND FPS
+# ================================================================
+#
+# Inference time = time required to process one image.
+#
+# FPS = Frames Per Second
+#
+# FPS = 1 / time_in_seconds
+# FPS = 1000 / time_in_milliseconds
+#
+# Lower inference time means higher FPS.
+#
+# Example:
+# 40 ms per image = 1000 / 40 = 25 FPS
+# ================================================================
+
+def time_per_frame(detect, img, runs=3):
+
+    # Store inference times
+    times = []
+
+    # Repeat inference multiple times
+    for _ in range(runs):
+
+        # GPU operations are asynchronous.
+        # Synchronize before starting timer.
+        if DEVICE == "cuda":
+            torch.cuda.synchronize()
+
+        # Start timer
+        start = time.perf_counter()
+
+        # Perform detection
+        detect(img)
+
+        # Wait until GPU processing finishes
+        if DEVICE == "cuda":
+            torch.cuda.synchronize()
+
+        # Calculate elapsed time in milliseconds
+        elapsed = (time.perf_counter() - start) * 1000
+
+        times.append(elapsed)
+
+    return times
+
+
+# Select one test image
+img = next(iter(images.values()))
+
+# Warm-up run:
+# First prediction can be slower due to initialization.
+# Do not include warm-up in timing.
+detect_yolov3(img)
+
+# Measure 3 inference runs
+times = time_per_frame(detect_yolov3, img, runs=3)
+
+# Average inference time
+avg_ms = np.mean(times)
+
+# Calculate FPS
+fps = 1000 / avg_ms
+
+print("Inference time:", avg_ms, "ms")
+print("FPS:", fps)
+
+# NOTE:
+# This measures the detector function, including preprocessing
+# and extraction of predictions, not only neural network execution.
+
+
+# ================================================================
+# Q3(c). CALCULATE AVERAGE CONFIDENCE
+# ================================================================
+
+detections = detect_yolov3(img)
+
+# Extract confidence scores
+scores = []
+
+for name, score, box in detections:
+
+    scores.append(score)
+
+# Avoid mean of empty list
+avg_conf = np.mean(scores) if scores else 0
+
+print("Average confidence:", avg_conf)
+
+# Shorter equivalent:
+avg_conf = np.mean(
+    [score for name, score, box in detections]
+) if detections else 0
+
+# Higher confidence does not necessarily mean higher accuracy.
+
+
+# ================================================================
+# Q3(d). COUNT SMALL DETECTED OBJECTS
+# ================================================================
+#
+# Bounding box area = width * height
+#
+# Width  = xmax - xmin
+# Height = ymax - ymin
+#
+# Notebook considers a box small if area < 32*32.
+# 32*32 = 1024 square pixels.
+#
+# This counts small predicted boxes, not correct detections.
+# ================================================================
+
+small = 0
+
+for name, score, box in detections:
+
+    x1, y1, x2, y2 = box
+
+    width = x2 - x1
+    height = y2 - y1
+
+    area = width * height
+
+    if area < 32 * 32:
+
+        small += 1
+
+print("Small detected boxes:", small)
+
+
+# ================================================================
+# Q3(e). COMPLETE PERFORMANCE EVALUATION OF ALL MODELS
+# ================================================================
+#
+# MAIN Q3 IMPLEMENTATION
+#
+# Reuses Q2 detector functions and Q3 helper functions.
+# Evaluates every model using same test images.
+# ================================================================
+
+# Access underlying PyTorch models for parameter counting
+modules = {
+    "YOLOv3": yolov3.model,
+    "SSD300": ssd,
+    "RetinaNet": retinanet
+}
+
+# Typical inference input sizes used in notebook
+input_sizes = {
+    "YOLOv3": "640",
+    "SSD300": "300 x 300",
+    "RetinaNet": "800 (short side)"
+}
+
+# Store results for each model
+rows = []
+
+# Iterate through all three detectors
+for name, detect in DETECTORS.items():
+
+    # Warm-up prediction (not counted)
+    detect(next(iter(images.values())))
+
+    all_times = []
+    all_dets = []
+
+    # Evaluate model on every test image
+    for img in images.values():
+
+        # Collect inference times
+        all_times += time_per_frame(
+            detect,
+            img,
+            runs=3
+        )
+
+        # Collect detections
+        all_dets += detect(img)
+
+    # Average inference time
+    avg_ms = np.mean(all_times)
+
+    # Count model parameters
+    params = count_params(modules[name])
+
+    # Count small detected boxes
+    small = 0
+
+    for _, _, (x1, y1, x2, y2) in all_dets:
+
+        area = (x2 - x1) * (y2 - y1)
+
+        if area < 32 * 32:
+            small += 1
+
+    # Calculate average confidence
+    avg_conf = np.mean(
+        [score for _, score, _ in all_dets]
+    ) if all_dets else 0
+
+    # Save results of current model
+    rows.append({
+
+        "Model": name,
+
+        "Device": DEVICE.upper(),
+
+        "Input size": input_sizes[name],
+
+        "Params (M)": round(params / 1e6, 1),
+
+        "Size (MB)": round(
+            params * 4 / 1024**2, 1
+        ),
+
+        "Inference (ms/frame)": round(avg_ms, 1),
+
+        "FPS": round(1000 / avg_ms, 2),
+
+        "Objects detected": len(all_dets),
+
+        "Avg confidence": round(avg_conf, 3),
+
+        "Small objects (<32x32)": small
+    })
+
+# Convert list of dictionaries into table
+summary = pd.DataFrame(rows)
+
+# Use model names as row index
+summary = summary.set_index("Model")
+
+# Display performance comparison
+print(summary)
+
+# Save CSV for Q4
+summary.to_csv("task3_results.csv")
+
+
+# ================================================================
+# Q3(f). AVERAGE CONFIDENCE FOR EACH OBJECT CLASS
+# ================================================================
+#
+# Example:
+# Compare average confidence of person, car, bicycle etc.
+# across all three models.
+# ================================================================
+
+records = []
+
+for model_name, detect in DETECTORS.items():
+
+    for img in images.values():
+
+        detections = detect(img)
+
+        for cls_name, score, box in detections:
+
+            # Save class and confidence information
+            records.append({
+                "Model": model_name,
+                "Class": cls_name,
+                "Confidence": score
+            })
+
+# Convert records into DataFrame
+conf_df = pd.DataFrame(
+    records,
+    columns=["Model", "Class", "Confidence"]
+)
+
+# Group by object class and model name
+# mean = average confidence
+# count = number of detections
+stats = conf_df.groupby(
+    ["Class", "Model"]
+)["Confidence"].agg(["mean", "count"])
+
+print(stats)
+
+# Optional: convert into readable comparison table
+if not stats.empty:
+
+    # Example cell: 0.85 (12)
+    # 0.85 = mean confidence
+    # 12 = number of detections
+    per_class = stats.apply(
+        lambda r: f"{r['mean']:.2f} ({int(r['count'])})",
+        axis=1
+    ).unstack("Model").fillna("-")
+
+    print(per_class)
+
+    # Save results
+    per_class.to_csv("task3_confidence_per_class.csv")
+
+
+# ================================================================
+# Q3(g). PLOT PERFORMANCE COMPARISON GRAPHS
+# ================================================================
+
+# Create 4 subplots
+fig, axes = plt.subplots(1, 4, figsize=(20, 4))
+
+# Columns and graph titles
+charts = [
+
+    ("FPS", "Inference Speed"),
+
+    ("Size (MB)", "Model Size"),
+
+    ("Avg confidence", "Average Confidence"),
+
+    ("Small objects (<32x32)", "Small Objects Detected")
+]
+
+# Plot each performance metric
+for ax, (column, title) in zip(axes, charts):
+
+    # x-axis = model names
+    # y-axis = performance values
+    ax.bar(summary.index, summary[column])
+
+    ax.set_title(title)
+
+    ax.grid(axis="y", alpha=0.3)
+
+plt.tight_layout()
+
+# Save comparison graphs
+plt.savefig("task3_charts.png", dpi=150)
+
+plt.show()
+
+
+# ================================================================
+# Q4. COMPARE MODELS AND IDENTIFY BEST MODEL
+# ================================================================
+#
+# No new model implementation required.
+# Analyze results generated in Q3.
+#
+# idxmax() = name/index of maximum value
+# idxmin() = name/index of minimum value
+#
+# max() = maximum numerical value
+# min() = minimum numerical value
+# ================================================================
+
+import pandas as pd
+
+# Load previously saved results
+summary = pd.read_csv(
+    "task3_results.csv",
+    index_col="Model"
+)
+
+print(summary)
+
+# Highest FPS = fastest measured detector
+fastest = summary["FPS"].idxmax()
+
+# Lowest inference time
+lowest_time = summary["Inference (ms/frame)"].idxmin()
+
+# Most small predicted boxes
+most_small = summary["Small objects (<32x32)"].idxmax()
+
+# Smallest estimated parameter size
+smallest = summary["Size (MB)"].idxmin()
+
+# Highest average confidence
+highest_conf = summary["Avg confidence"].idxmax()
+
+print("Fastest model:", fastest)
+print("Lowest inference time:", lowest_time)
+print("Most small boxes:", most_small)
+print("Smallest model:", smallest)
+print("Highest confidence:", highest_conf)
+
+# Print model name and corresponding value
+print(
+    "Fastest:",
+    fastest,
+    summary["FPS"].max(),
+    "FPS"
+)
+
+print(
+    "Smallest:",
+    smallest,
+    summary["Size (MB)"].min(),
+    "MB"
+)
+
+
+# ================================================================
+# Q4 - RECORDED NOTEBOOK RESULTS (THEORY / SCENARIO MCQs)
+# ================================================================
+#
+# Metric              YOLOv3u     SSD300      RetinaNet
+# ----------------------------------------------------
+# Parameters (M)      103.7       35.6        34.0
+# Size (MB)           395.7       136.0       129.8
+# Inference (ms)      2472.6      865.3       5211.2
+# FPS                 0.40        1.16        0.19
+# Objects detected    49          22          75
+# Avg confidence      0.727       0.756       0.624
+# Small boxes         22          6           45
+#
+# SCENARIO 1: Real-time object detection
+#
+# General answer:
+# YOLO is designed for fast, real-time detection.
+#
+# According to notebook CPU experiment:
+# SSD300 was fastest among tested models.
+# None achieved conventional real-time video speed.
+#
+# SCENARIO 2: Small object detection
+#
+# RetinaNet is a suitable choice because FPN combines
+# features at different resolutions.
+#
+# Focal Loss helps with difficult training examples.
+# YOLOv3 also predicts objects at 3 scales.
+#
+# RetinaNet produced most small boxes in experiment.
+# This alone does not prove highest small-object accuracy.
+#
+# SCENARIO 3: CPU-only or resource-limited system
+#
+# SSD300 was most practical among tested models
+# because of smaller input and lower inference time.
+#
+# Lightweight YOLO models are also suitable alternatives.
+#
+# SCENARIO 4: Smallest estimated parameter size
+#
+# RetinaNet in recorded experiment.
+#
+# IMPORTANT:
+# Smallest model is NOT necessarily fastest.
+# Results depend on hardware, model version, input size,
+# preprocessing and confidence threshold.
+# ================================================================
+
+
+# ================================================================
+# Q5. HUMAN POSE ESTIMATION USING YOLOv8 POSE
+# ================================================================
+#
+# Notebook uses YOLOv8n-pose instead of MediaPipe.
+#
+# Object detection:
+# Detects objects and bounding boxes.
+#
+# Pose estimation:
+# Detects body joints and their coordinates.
+#
+# YOLOv8 Pose = 17 COCO keypoints per person.
+# MediaPipe Pose = 33 landmarks.
+#
+# Output:
+# result.keypoints.xy   -> pixel coordinates
+# result.keypoints.xyn  -> normalized coordinates
+# result.keypoints.conf -> confidence of each keypoint
+# ================================================================
+
+pose_model = YOLO("yolov8n-pose.pt")
+
+
+# ================================================================
+# Q5(a). SHORTEST REAL-TIME POSE ESTIMATION
+# ================================================================
+#
+# Use this when question asks for skeleton detection
+# and displaying landmark coordinates.
+#
+# result.plot() automatically draws pose predictions.
+# ================================================================
+
+cap = cv2.VideoCapture(0)
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Detect human pose
+    result = pose_model(
+        frame,
+        conf=0.4,
+        verbose=False
+    )[0]
+
+    # Automatically draw keypoints and skeleton
+    out = result.plot()
+
+    # Print detected landmark coordinates
+    if result.keypoints is not None:
+
+        print(result.keypoints.xy)
+
+    # Display live pose estimation
+    cv2.imshow("Real-Time Pose Estimation", out)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+
+
+# ================================================================
+# Q5(b). MANUAL SKELETON DRAWING
+# ================================================================
+#
+# Use this when examiner specifically asks to:
+# - Extract keypoints
+# - Draw individual joints
+# - Connect joints manually
+# - Filter unreliable joints
+#
+# COCO KEYPOINT INDICES:
+#
+# 0  = Nose
+# 1  = Left eye
+# 2  = Right eye
+# 3  = Left ear
+# 4  = Right ear
+# 5  = Left shoulder
+# 6  = Right shoulder
+# 7  = Left elbow
+# 8  = Right elbow
+# 9  = Left wrist
+# 10 = Right wrist
+# 11 = Left hip
+# 12 = Right hip
+# 13 = Left knee
+# 14 = Right knee
+# 15 = Left ankle
+# 16 = Right ankle
+#
+# Left/right refer to the person's own left/right.
+# ================================================================
+
+KEYPOINTS = [
+
+    "nose",
+
+    "left_eye", "right_eye",
+
+    "left_ear", "right_ear",
+
+    "left_shoulder", "right_shoulder",
+
+    "left_elbow", "right_elbow",
+
+    "left_wrist", "right_wrist",
+
+    "left_hip", "right_hip",
+
+    "left_knee", "right_knee",
+
+    "left_ankle", "right_ankle"
+]
+
+# Each pair specifies two joints to connect with a line
+SKELETON = [
+
+    (5, 6),                  # Shoulders
+
+    (5, 7), (7, 9),          # Left arm
+
+    (6, 8), (8, 10),         # Right arm
+
+    (5, 11), (6, 12),        # Torso
+
+    (11, 12),                # Hips
+
+    (11, 13), (13, 15),      # Left leg
+
+    (12, 14), (14, 16),      # Right leg
+
+    (0, 1), (0, 2),          # Nose to eyes
+
+    (1, 3), (2, 4)           # Eyes to ears
+]
+
+
+# ================================================================
+# Q5(c). JOINT ANGLE CALCULATION
+# ================================================================
+#
+# Optional part of task.
+#
+# To calculate elbow angle:
+#
+# A = Shoulder
+# B = Elbow
+# C = Wrist
+#
+# Angle is always calculated at middle point B.
+#
+# BA = A - B
+# BC = C - B
+#
+# cos(theta) = dot(BA, BC) / (norm(BA) * norm(BC))
+#
+# theta = arccos(cos(theta))
+#
+# Convert radians into degrees.
+# ================================================================
+
+def joint_angle(a, b, c):
+
+    # Create two vectors starting from middle joint
+    ba = a - b
+    bc = c - b
+
+    # Calculate product of vector magnitudes
+    denominator = (
+        np.linalg.norm(ba) *
+        np.linalg.norm(bc)
+    )
+
+    # Angle is undefined if either vector has zero length
+    if denominator < 1e-6:
+        return np.nan
+
+    # Calculate cosine of angle
+    cos_angle = np.dot(ba, bc) / denominator
+
+    # Floating-point errors can produce invalid cosine values.
+    # Restrict cosine to valid range [-1, 1].
+    cos_angle = np.clip(cos_angle, -1.0, 1.0)
+
+    # arccos returns angle in radians
+    angle = np.arccos(cos_angle)
+
+    # Convert radians to degrees
+    return np.degrees(angle)
+
+
+# Example: calculate 90-degree angle
+a = np.array([0.0, 1.0])
+b = np.array([0.0, 0.0])
+c = np.array([1.0, 0.0])
+
+print(joint_angle(a, b, c))  # 90 degrees
+
+
+# Joint triplets used for calculating angles
+# Middle index is the joint where angle is measured
+ANGLES = {
+
+    "L elbow": (5, 7, 9),     # Shoulder, elbow, wrist
+
+    "R elbow": (6, 8, 10),
+
+    "L knee": (11, 13, 15),   # Hip, knee, ankle
+
+    "R knee": (12, 14, 16)
+}
+
+
+# ================================================================
+# Q5 - COMPLETE MANUAL POSE ESTIMATION FUNCTION
+# ================================================================
+#
+# Combines:
+# 1. Pose detection
+# 2. Keypoint confidence filtering
+# 3. Manual skeleton drawing
+# 4. Joint angle calculation
+# 5. Extracting coordinates of every person
+#
+# kp_conf = minimum keypoint confidence
+# imgsz = model inference image size
+# ================================================================
+
+def estimate_pose(frame, kp_conf=0.5, imgsz=640):
+
+    # Preserve original frame
+    out = frame.copy()
+
+    # Perform pose estimation
+    result = pose_model(
+        frame,
+        conf=0.4,       # Person detection confidence
+        imgsz=imgsz,
+        verbose=False
+    )[0]
+
+    # Store detected people information
+    people = []
+
+    # If nobody detected, return original image
+    if result.keypoints is None or len(result.boxes) == 0:
+
+        return out, people
+
+    # Extract keypoint pixel coordinates
+    # Shape: (N, 17, 2)
+    # N = number of detected people
+    all_xy = result.keypoints.xy.cpu().numpy()
+
+    # Extract keypoint confidence
+    # Shape: (N, 17)
+    all_conf = result.keypoints.conf.cpu().numpy()
+
+    # Extract person bounding boxes
+    # Shape: (N, 4)
+    boxes = result.boxes.xyxy.cpu().numpy()
+
+    # Process each detected person
+    for xy, kc, box in zip(all_xy, all_conf, boxes):
+
+        # Boolean array indicating reliable keypoints
+        visible = kc > kp_conf
+
+        # --------------------------------------------------------
+        # STEP 1: DRAW SKELETON CONNECTIONS
+        # --------------------------------------------------------
+
+        for i, j in SKELETON:
+
+            # Draw connection only if both joints are reliable
+            if visible[i] and visible[j]:
+
+                # Convert joint coordinates into integer tuples
+                p1 = tuple(map(int, xy[i]))
+                p2 = tuple(map(int, xy[j]))
+
+                # Draw line connecting two joints
+                cv2.line(
+                    out,
+                    p1,
+                    p2,
+                    (255, 200, 0),
+                    2,
+                    cv2.LINE_AA
+                )
+
+        # --------------------------------------------------------
+        # STEP 2: DRAW INDIVIDUAL KEYPOINTS
+        # --------------------------------------------------------
+
+        for k in range(17):
+
+            if visible[k]:
+
+                # Parameters:
+                # image, center, radius, color, thickness
+                # thickness=-1 means filled circle
+                cv2.circle(
+                    out,
+                    tuple(map(int, xy[k])),
+                    4,
+                    (0, 0, 255),
+                    -1
+                )
+
+        # --------------------------------------------------------
+        # STEP 3: CALCULATE AND DISPLAY JOINT ANGLES
+        # --------------------------------------------------------
+
+        angles = {}
+
+        for name, (a, b, c) in ANGLES.items():
+
+            # All 3 required joints must be reliable
+            if visible[a] and visible[b] and visible[c]:
+
+                # Calculate angle at middle joint
+                angle = joint_angle(
+                    xy[a],
+                    xy[b],
+                    xy[c]
+                )
+
+                if np.isfinite(angle):
+
+                    angles[name] = angle
+
+                    # Coordinates of middle joint
+                    bx, by = map(int, xy[b])
+
+                    # Display angle near joint
+                    cv2.putText(
+                        out,
+                        f"{angle:.0f}",
+                        (bx + 6, by - 6),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5,
+                        (0, 255, 0),
+                        2
+                    )
+
+        # --------------------------------------------------------
+        # STEP 4: SAVE CURRENT PERSON INFORMATION
+        # --------------------------------------------------------
+
+        # Calculate bounding box area
+        area = (
+            (box[2] - box[0]) *
+            (box[3] - box[1])
+        )
+
+        people.append({
+
+            "xy": xy,
+
+            "visible": visible,
+
+            "angles": angles,
+
+            "area": area
+        })
+
+    # Sort people by bounding box area (largest first)
+    # Used to select main person.
+    # Largest box does not guarantee closest person.
+    people.sort(
+        key=lambda p: p["area"],
+        reverse=True
+    )
+
+    return out, people
+
+
+# ================================================================
+# Q5 - APPLY POSE ESTIMATION TO STATIC IMAGES
+# ================================================================
+
+POSE_IMAGES = [
+    "images/soccer.jpg",
+    "images/bus.jpg"
+]
+
+results = {}
+
+for path in POSE_IMAGES:
+
+    img = cv2.imread(path)
+
+    if img is None:
+        continue
+
+    # Estimate pose
+    out, people = estimate_pose(img)
+
+    # Extract filename
+    name = os.path.basename(path)
+
+    # Save people information
+    results[name] = people
+
+    # Save output image
+    cv2.imwrite(f"outputs/task5_{name}", out)
+
+    # Display output
+    show_image(out, f"{name}: {len(people)} people")
+
+    # Print angles of every person
+    for i, person in enumerate(people, start=1):
+
+        print("Person:", i)
+        print("Angles:", person["angles"])
+
+
+# ================================================================
+# Q5(d). EXTRACT AND SAVE LANDMARK COORDINATES
+# ================================================================
+#
+# xy[:, 0] = x coordinates of all 17 joints
+# xy[:, 1] = y coordinates of all 17 joints
+# ================================================================
+
+# Select main person from soccer image
+if results.get("soccer.jpg"):
+
+    p = results["soccer.jpg"][0]
+
+    # Create landmark coordinates table
+    coords = pd.DataFrame({
+
+        "keypoint": KEYPOINTS,
+
+        "x": p["xy"][:, 0].round(1),
+
+        "y": p["xy"][:, 1].round(1),
+
+        "visible": p["visible"]
+    })
+
+    print(coords)
+
+    # Save landmark coordinates
+    coords.to_csv(
+        "outputs/pose_coordinates.csv",
+        index=False
+    )
+
+
+# ================================================================
+# Q5 - COMPLETE REAL-TIME WEBCAM IMPLEMENTATION
+# ================================================================
+#
+# Uses manual estimate_pose() function defined above.
+#
+# Displays:
+# - Skeleton
+# - Keypoints
+# - Joint angles
+# - FPS
+# - Number of detected people
+# - Selected landmark coordinates
+# ================================================================
+
+cap = cv2.VideoCapture(0)
+
+# Initialize previous frame time
+prev_time = time.perf_counter()
+
+# Selected keypoints:
+# Nose, left/right shoulder, left/right wrist
+SHOW_POINTS = [0, 5, 6, 9, 10]
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    # Detect and draw pose
+    out, people = estimate_pose(frame)
+
+    # Calculate live processing FPS
+    now = time.perf_counter()
+
+    fps = 1 / max(now - prev_time, 1e-6)
+
+    prev_time = now
+
+    # Display FPS and number of people
+    cv2.putText(
+        out,
+        f"FPS: {fps:.1f} | People: {len(people)}",
+        (10, 25),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        (0, 255, 0),
+        2
+    )
+
+    # Display coordinates of main detected person
+    if people:
+
+        p = people[0]
+
+        y_pos = 50
+
+        for k in SHOW_POINTS:
+
+            # Check keypoint confidence
+            if p["visible"][k]:
+
+                x, y = p["xy"][k]
+
+                text = f"{KEYPOINTS[k]}: ({x:.0f}, {y:.0f})"
+
+            else:
+
+                text = f"{KEYPOINTS[k]}: Not visible"
+
+            cv2.putText(
+                out,
+                text,
+                (10, y_pos),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (0, 255, 0),
+                1
+            )
+
+            # Move next text line downward
+            y_pos += 20
+
+    cv2.imshow("Live Pose Estimation", out)
+
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+
+
+# ================================================================
+# Q5(e). PROCESS RECORDED VIDEO AND SAVE OUTPUT
+# ================================================================
+#
+# Notebook uses recorded pedestrians.mp4.
+#
+# VideoCapture = reads video frames
+# VideoWriter  = writes processed frames to output video
+#
+# VideoWriter parameters:
+# filename, codec, FPS, frame size
+#
+# Frame size must be (width, height).
+# ================================================================
+
+cap = cv2.VideoCapture("images/pedestrians.mp4")
+
+# Check video successfully opened
+assert cap.isOpened(), "Could not open video"
+
+# Get original video's playback FPS
+fps_video = cap.get(cv2.CAP_PROP_FPS)
+
+# Fallback if source FPS is unavailable
+if fps_video <= 0:
+    fps_video = 30.0
+
+# Get original video dimensions
+w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+# Create MP4 video writer
+writer = cv2.VideoWriter(
+
+    "outputs/task5_pose_video.mp4",
+
+    # MP4 video codec
+    cv2.VideoWriter_fourcc(*"mp4v"),
+
+    fps_video,
+
+    (w, h)
+)
+
+# Store landmark information across frames
+log = []
+
+# Store selected processed frames
+snapshots = []
+
+# Store processing FPS values
+fps_list = []
+
+frame_no = 0
+
+prev_time = time.perf_counter()
+
+while True:
+
+    ret, frame = cap.read()
+
+    if not ret:
+        break
+
+    frame_no += 1
+
+    # Larger inference size helps with small people
+    # but may increase inference time.
+    out, people = estimate_pose(
+        frame,
+        imgsz=960
+    )
+
+    # Calculate processing FPS
+    now = time.perf_counter()
+
+    fps = 1 / max(now - prev_time, 1e-6)
+
+    prev_time = now
+
+    fps_list.append(fps)
+
+    # Display frame number, FPS and number of people
+    cv2.putText(
+        out,
+        f"Frame {frame_no} | FPS {fps:.1f} | People {len(people)}",
+        (10, 25),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.5,
+        (0, 255, 255),
+        2
+    )
+
+    # Store frame information
+    row = {
+        "frame": frame_no,
+        "people": len(people)
+    }
+
+    # Extract selected coordinates from main person
+    if people:
+
+        p = people[0]
+
+        y_pos = 50
+
+        for k in SHOW_POINTS:
+
+            name = KEYPOINTS[k]
+
+            if p["visible"][k]:
+
+                x, y = p["xy"][k]
+
+                # Save coordinates
+                row[f"{name}_x"] = round(float(x), 1)
+                row[f"{name}_y"] = round(float(y), 1)
+
+                text = f"{name}: ({x:.0f}, {y:.0f})"
+
+            else:
+
+                # Missing or unreliable coordinates
+                row[f"{name}_x"] = None
+                row[f"{name}_y"] = None
+
+                text = f"{name}: -"
+
+            # Display coordinates on output video
+            cv2.putText(
+                out,
+                text,
+                (10, y_pos),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (0, 255, 0),
+                1
+            )
+
+            y_pos += 20
+
+    # Add current frame's information to log
+    log.append(row)
+
+    # Write processed frame into output video
+    writer.write(out)
+
+    # Save selected frames for later visualization
+    if frame_no in (1, 80, 160, 240):
+
+        snapshots.append(out.copy())
+
+# Release video reader and writer
+cap.release()
+writer.release()
+
+print("Total processed frames:", frame_no)
+
+# Ignore first frame's FPS if enough frames are available
+if len(fps_list) > 1:
+
+    print("Average FPS:", np.mean(fps_list[1:]))
+
+# Save landmark coordinates across frames
+coords = pd.DataFrame(log)
+
+coords.to_csv(
+    "outputs/task5_pose_coordinates.csv",
+    index=False
+)
+
+print("Video and landmark coordinates saved")
+
+
+# ================================================================
+# Q5(f). DISPLAY SAVED VIDEO SNAPSHOTS
+# ================================================================
+
+if snapshots:
+
+    plt.figure(figsize=(12, 10))
+
+    for i, snap in enumerate(snapshots, start=1):
+
+        plt.subplot(2, 2, i)
+
+        plt.imshow(
+            cv2.cvtColor(snap, cv2.COLOR_BGR2RGB)
+        )
+
+        plt.title(f"Snapshot {i}")
+
+        plt.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+# ################################################################
+#         PART C: IMPORTANT FACTS, FORMULAS AND MCQ TRAPS
+# ################################################################
+
+
+# ================================================================
+# 1. YOLO VERSIONS - QUICK FACTUAL REVISION
+# ================================================================
+#
+# YOLOv1  (2016): Original single-stage grid-based detector.
+# YOLOv2  (2017): Anchor boxes, Darknet-19, batch normalization.
+# YOLOv3  (2018): Darknet-53, detection at 3 scales.
+# YOLOv4  (2020): CSPDarknet53, Mosaic augmentation.
+# YOLOv5  (2020): PyTorch, easy deployment.
+# YOLOv6  (2022): EfficientRep, industrial applications.
+# YOLOv7  (2022): E-ELAN, improved speed and accuracy.
+# YOLOv8  (2023): Anchor-free, decoupled head, multiple tasks.
+# YOLOv9  (2024): GELAN and PGI.
+# YOLOv10 (2024): NMS-free end-to-end detection.
+# YOLO11  (2024): Improved feature extraction and efficiency.
+#
+# YOLO = You Only Look Once
+# SSD = Single Shot MultiBox Detector
+# FPN = Feature Pyramid Network
+# NMS = Non-Maximum Suppression
+# ================================================================
+
+
+# ================================================================
+# 2. OBJECT DETECTOR COMPARISON
+# ================================================================
+#
+# YOLO:
+# One-stage, direct prediction, real-time detection.
+#
+# SSD:
+# One-stage, default boxes, multiple feature maps.
+#
+# RetinaNet:
+# One-stage, ResNet, FPN, Focal Loss.
+#
+# R-CNN / Fast R-CNN / Faster R-CNN:
+# Two-stage detectors.
+#
+# Focal Loss:
+# Downweights easy examples to focus on difficult examples.
+#
+# FPN:
+# Combines features at different resolutions.
+#
+# NMS:
+# Removes redundant overlapping bounding boxes.
+#
+# Confidence threshold:
+# Increasing threshold generally produces fewer detections.
+# Decreasing threshold generally produces more detections,
+# but may increase false positives.
+# ================================================================
+
+
+# ================================================================
+# 3. ZERO-SHOT VS ONE-SHOT VS FEW-SHOT
+# ================================================================
+#
+# Zero-shot:
+# 0 examples of new class.
+# Uses semantic information, attributes or text embeddings.
+#
+# One-shot:
+# 1 example per new class.
+# Often uses Siamese Networks and metric learning.
+#
+# Few-shot:
+# Few examples per new class.
+# Often uses Prototypical Networks or MAML.
+#
+# Siamese Network:
+# Two inputs, shared weights, compares embeddings.
+#
+# Contrastive Loss (manual convention):
+# label 0 = similar
+# label 1 = dissimilar
+#
+# Prototype:
+# Mean embedding of samples belonging to a class.
+#
+# Cosine similarity:
+# Higher similarity is better -> argmax()
+#
+# Euclidean distance:
+# Lower distance is better -> argmin()
+# ================================================================
+
+
+# ================================================================
+# 4. IMPORTANT FORMULAS
+# ================================================================
+#
+# FPS = 1 / time_in_seconds
+#
+# FPS = 1000 / time_in_milliseconds
+#
+# Inference time (ms) = 1000 / FPS
+#
+# Parameters in millions = parameter_count / 1e6
+#
+# Estimated Float32 parameter size (MiB):
+# parameter_count * 4 / 1024**2
+#
+# Bounding box width = xmax - xmin
+#
+# Bounding box height = ymax - ymin
+#
+# Bounding box area = width * height
+#
+# Average confidence = sum(confidences) / number_of_detections
+#
+# Contrastive loss:
+# (1-y)*D^2 + y*max(0, margin-D)^2
+#
+# Prototype:
+# Mean of class embeddings
+#
+# Joint angle:
+# theta = arccos(dot(BA, BC) / (norm(BA)*norm(BC)))
+# ================================================================
+
+
+# ================================================================
+# 5. IMPORTANT FUNCTIONS - QUICK CODING REVISION
+# ================================================================
+#
+# YOLO("yolov8n.pt")
+# Loads pretrained object detection model.
+#
+# YOLO("yolov3u.pt")
+# Loads updated Ultralytics YOLOv3 variant.
+#
+# YOLO("yolov8n-pose.pt")
+# Loads pretrained pose estimation model.
+#
+# model(img, conf=0.4)
+# Runs prediction with confidence threshold 0.4.
+#
+# model.names
+# Maps class IDs to class names.
+#
+# result.boxes
+# All detected bounding boxes.
+#
+# box.xyxy[0]
+# Bounding box pixel coordinates.
+#
+# box.cls[0]
+# Numeric class ID.
+#
+# box.conf[0]
+# Detection confidence.
+#
+# result.plot()
+# Automatically draws predictions.
+#
+# model.eval()
+# Sets evaluation behavior.
+#
+# torch.no_grad()
+# Disables gradient calculation.
+#
+# TF.to_tensor()
+# Converts uint8 HWC image to float CHW tensor in [0,1].
+#
+# p.numel()
+# Number of elements in parameter tensor.
+#
+# time.perf_counter()
+# Measures elapsed time precisely.
+#
+# torch.cuda.synchronize()
+# Waits for GPU operations to complete.
+#
+# torch.unique()
+# Returns unique class labels.
+#
+# torch.stack()
+# Combines tensors along a new dimension.
+#
+# F.pairwise_distance()
+# Calculates distances between paired embeddings.
+#
+# F.cosine_similarity()
+# Calculates cosine similarity.
+#
+# torch.cdist()
+# Calculates pairwise distances between sets of vectors.
+#
+# np.dot()
+# Dot product.
+#
+# np.linalg.norm()
+# Vector magnitude.
+#
+# np.clip()
+# Restricts values to specified range.
+#
+# np.arccos()
+# Inverse cosine in radians.
+#
+# np.degrees()
+# Converts radians to degrees.
+#
+# result.keypoints.xy
+# Pose keypoint pixel coordinates.
+#
+# result.keypoints.xyn
+# Normalized pose keypoint coordinates.
+#
+# result.keypoints.conf
+# Confidence of individual keypoints.
+#
+# cv2.rectangle()
+# Draw bounding box.
+#
+# cv2.putText()
+# Draw class label, confidence or angle.
+#
+# cv2.line()
+# Connect skeleton joints.
+#
+# cv2.circle()
+# Draw individual keypoint.
+#
+# cv2.VideoCapture(0)
+# Open webcam.
+#
+# cap.read()
+# Read next frame.
+#
+# cv2.VideoWriter()
+# Create output video.
+#
+# writer.write()
+# Save processed frame.
+#
+# cv2.waitKey(1)
+# Wait briefly for keyboard input.
+#
+# cv2.waitKey(0)
+# Wait indefinitely for key press.
+#
+# cap.release()
+# Release webcam/video reader.
+#
+# writer.release()
+# Finalize output video.
+#
+# cv2.destroyAllWindows()
+# Close OpenCV windows.
+#
+# DataFrame.groupby()
+# Group records by selected columns.
+#
+# DataFrame.to_csv()
+# Save table as CSV file.
+#
+# idxmax()
+# Index/name corresponding to maximum value.
+#
+# idxmin()
+# Index/name corresponding to minimum value.
+# ================================================================
+
+
+# ================================================================
+# 6. IMPORTANT ARRAY AND TENSOR SHAPES
+# ================================================================
+#
+# OpenCV color image:
+# (H, W, 3), BGR
+#
+# Matplotlib color image:
+# (H, W, 3), RGB
+#
+# Torchvision image tensor:
+# (3, H, W), RGB, float values 0-1
+#
+# TensorFlow SSD input:
+# (1, H, W, 3)
+#
+# YOLO bounding boxes:
+# (N, 4)
+#
+# YOLO class IDs:
+# (N,)
+#
+# YOLO confidence scores:
+# (N,)
+#
+# YOLO pose coordinates:
+# (N, 17, 2)
+#
+# YOLO pose confidence:
+# (N, 17)
+#
+# Siamese input:
+# (B, 3, 32, 32)
+#
+# Siamese final CNN output:
+# (B, 32, 6, 6)
+#
+# Siamese flattened features:
+# (B, 1152)
+#
+# Siamese embeddings:
+# (B, 64)
+#
+# Prototypes:
+# (C, D)
+#
+# N = number of detections/people
+# B = batch size
+# C = number of classes
+# D = embedding dimension
+# ================================================================
+
+
+# ================================================================
+# 7. MOST IMPORTANT EXAM TRAPS
+# ================================================================
+#
+# 1. OpenCV uses BGR, not RGB.
+#
+# 2. YOLO accepts OpenCV images directly.
+#    Torchvision requires RGB float tensors.
+#
+# 3. Confidence is NOT accuracy.
+#
+# 4. More detections do not necessarily mean better accuracy.
+#
+# 5. More small predicted boxes do not prove better small-object
+#    detection accuracy.
+#
+# 6. Smallest model is not necessarily fastest.
+#
+# 7. model.eval() does NOT disable gradients by itself.
+#    Use torch.no_grad() during inference.
+#
+# 8. Standard YOLO class filtering is NOT zero-shot learning.
+#
+# 9. Siamese Network branches share weights.
+#
+# 10. Manual contrastive loss uses:
+#     0 = similar, 1 = dissimilar.
+#
+# 11. Cosine similarity uses argmax().
+#     Euclidean distance uses argmin().
+#
+# 12. MediaPipe has 33 landmarks.
+#     YOLOv8 Pose has 17 keypoints.
+#
+# 13. Person confidence and keypoint confidence are different.
+#
+# 14. Joint angle is measured at middle point.
+#
+# 15. Use np.clip() before np.arccos().
+#
+# 16. Larger inference size may help small-object detection,
+#     but can increase computation time.
+#
+# 17. Use GPU synchronization for accurate GPU timing.
+#
+# 18. Exclude warm-up inference from performance measurements.
+#
+# 19. VideoWriter frame size is (width, height).
+#
+# 20. Do not use waitKey(0) inside real-time video loops.
+#
+# 21. Always release camera and video writer after processing.
+#
+# 22. Float32 parameters occupy 4 bytes each.
+#
+# 23. Model parameter size is not total runtime memory.
+#
+# 24. FPS measured by inference timing and actual video playback
+#     FPS are different concepts.
+#
+# 25. YOLO xyxy coordinates are:
+#     [xmin, ymin, xmax, ymax]
+#
+# 26. TensorFlow SSD detection boxes commonly use:
+#     [ymin, xmin, ymax, xmax] normalized coordinates.
+#
+# 27. Landmark indices differ between MediaPipe and YOLO Pose.
+#
+# 28. YOLOv3u is an updated variant, not original YOLOv3.
+#
+# ================================================================
+# END OF COMPUTER VISION LAB 09 CHEAT SHEET
+# ================================================================
 # ----------------------------------------------- END LAB 9 -------------------------------------------------------------------------
