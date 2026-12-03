@@ -1,4 +1,44 @@
+# ----------------------------------------------- LAB 3 -------------------------------------------------------------------------
+image = cv2.imread("blueprint.jpg")
+h, w = image.shape[:2]
+
+# Three original landmarks
+src = np.float32([
+    [0, 0],           # Top-left
+    [w - 1, 0],       # Top-right
+    [0, h - 1]        # Bottom-left
+])
+
+# Distorted positions of same landmarks
+dst = np.float32([
+    [60, 30],
+    [w - 80, 90],
+    [40, h - 60]
+])
+
+# Calculate matrix to distort original image
+M_glitch = cv2.getAffineTransform(src, dst)
+
+# Generate distorted image
+glitched = cv2.warpAffine(image, M_glitch, (w, h))
+
+# Reverse source and destination to fix distortion
+M_fix = cv2.getAffineTransform(dst, src)
+
+# Apply correction to distorted image
+fixed = cv2.warpAffine(glitched, M_fix, (w, h))
+
+# Print six unknown parameters
+print("a:", M_fix[0, 0])
+print("b:", M_fix[0, 1])
+print("tx:", M_fix[0, 2])
+
+print("c:", M_fix[1, 0])
+print("d:", M_fix[1, 1])
+print("ty:", M_fix[1, 2])
+# ----------------------------------------------- END LAB 3 -------------------------------------------------------------------------
 # ----------------------------------------------- LAB 7 -------------------------------------------------------------------------
+
 # =====================================================================
 #                  COMPUTER VISION LAB 7 - CHEAT SHEET
 # =====================================================================
